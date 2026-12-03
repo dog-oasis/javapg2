@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfaf7">
+  <title>My Object Note</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="サイドメニュー">
+      <a class="brand" href="#home" aria-label="My Object Note ホーム">
+        <span class="brand-mark"><img src="/images/shimaenaga.svg" alt=""></span>
+        <span class="brand-name">My Object <strong>Note</strong></span>
+      </a>
+
+      <label class="search-box">
+        <span class="icon" aria-hidden="true">⌕</span>
+        <input id="search" type="search" placeholder="ページを検索" autocomplete="off">
+        <kbd>⌘ K</kbd>
+      </label>
+
+      <button class="nav-link home-link active" id="home-button" type="button">
+        <span class="nav-icon">⌂</span><span>ホーム</span>
+      </button>
+
+      <div class="section-heading">
+        <span>マイページ</span>
+        <button class="icon-button add-root" id="add-root-page" type="button" title="ページを追加" aria-label="ページを追加">＋</button>
+      </div>
+      <nav id="page-tree" class="page-tree" aria-label="ページ一覧"></nav>
+
+      <div class="sidebar-bottom">
+        <div class="quote-card">
+          <span class="quote-mark">“</span>
+          <p>余白の中に、<br>今日の小さな発見を。</p>
+          <span class="quote-leaf">✳</span>
+        </div>
+        <div class="profile-row">
+          <span class="avatar">m</span>
+          <span class="profile-copy"><strong>My space</strong><small>自分だけのノート</small></span>
+          <span class="profile-dots">•••</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumbs" id="breadcrumbs"><span>わたしの場所</span><span class="crumb-separator">/</span><strong>ホーム</strong></div>
+        <div class="topbar-actions">
+          <span class="saved-indicator"><i></i> 変更はこの端末に保存されます</span>
+          <button class="avatar small-avatar" type="button" title="My space">m</button>
+        </div>
+      </header>
+
+      <section id="home-view" class="home-view" aria-labelledby="welcome-title">
+        <div class="welcome-card">
+          <div class="welcome-copy">
+            <div class="eyebrow"><span class="sun-icon">☼</span> YOUR QUIET SPACE</div>
+            <h1 id="welcome-title">白樺の森から始まる、<br><span>私の一日。</span></h1>
+            <p>考えごとも、学んだことも。<br>ここにそっと書き留めておこう。</p>
+            <button class="primary-button" id="home-new-note" type="button"><span>＋</span> ノートを書く</button>
+          </div>
+          <div class="welcome-art" aria-hidden="true">
+            <span class="art-sun"></span>
+            <span class="art-caption">a little note<br>for today</span>
+            <img src="/images/shimaenaga.svg" alt="" class="hero-bird">
+            <span class="art-flower flower-one">✳</span><span class="art-flower flower-two">✳</span>
+            <span class="art-branch branch-one"></span><span class="art-branch branch-two"></span>
+          </div>
+          <div class="welcome-index">01 <span>—</span> 365</div>
+        </div>
+
+        <div class="home-section-title">
+          <div><span class="section-kicker">YOUR NOTEBOOK</span><h2>ページをひらく</h2></div>
+          <button class="text-button" id="home-add-page" type="button">＋ 新しいページ</button>
+        </div>
+        <div id="home-pages" class="home-page-grid"></div>
+
+        <div class="home-section-title recent-title">
+          <div><span class="section-kicker">RECENTLY UPDATED</span><h2>最近のノート</h2></div>
+          <span id="recent-count" class="muted-caption"></span>
+        </div>
+        <div id="recent-notes" class="recent-notes"></div>
+        <footer class="home-footer"><span>Take your time.</span><span>✳</span><span>Make it yours.</span></footer>
+      </section>
+
+      <section id="page-view" class="page-view hidden" aria-label="ページのノート">
+        <div class="page-heading-row">
+          <div><div class="page-eyebrow">MY NOTEBOOK</div><h1 id="page-title"></h1><p id="page-subtitle" class="page-subtitle"></p></div>
+          <button class="primary-button new-note-button" id="new-note-button" type="button"><span>＋</span> 新しいノート</button>
+        </div>
+        <div class="page-content-grid">
+          <aside class="note-list-panel">
+            <div class="note-list-heading"><span>ノート</span><span id="note-count" class="count-pill">0</span></div>
+            <div id="note-list" class="note-list"></div>
+          </aside>
+          <section id="editor-panel" class="editor-panel" aria-label="ノート編集">
+            <div id="editor-empty" class="editor-empty">
+              <div class="empty-illustration"><span>✎</span><i>✳</i></div>
+              <h2>ここから書きはじめよう</h2>
+              <p>ノートを選ぶか、新しいノートを作成できます。</p>
+              <button class="soft-button" id="empty-new-note" type="button">＋ ノートを作成</button>
+            </div>
+            <form id="note-form" class="note-form hidden">
+              <div class="editor-toolbar">
+                <span class="editing-label"><i></i><span id="editing-status">新しいノート</span></span>
+                <div class="editor-actions">
+                  <button class="delete-note-button hidden" id="delete-note-button" type="button">削除</button>
+                  <button class="save-button" type="submit">保存する <span>↗</span></button>
+                </div>
+              </div>
+              <label class="field-label title-label" for="note-title">タイトル</label>
+              <input id="note-title" class="title-input" type="text" placeholder="ノートのタイトル" maxlength="120" autocomplete="off">
+              <label class="field-label" for="note-body">本文</label>
+              <textarea id="note-body" class="body-input" placeholder="思いついたことを書いてみましょう。\n\n書き方は自由です。"></textarea>
+              <div class="editor-divider"></div>
+              <div class="subfields-grid">
+                <label class="subfield"><span><span class="field-icon memo-icon">✳</span>メモ</span><textarea id="note-memo" placeholder="忘れたくないこと、あとで調べたいこと…"></textarea></label>
+                <label class="subfield"><span><span class="field-icon reflection-icon">☼</span>感想・ふりかえり</span><textarea id="note-reflection" placeholder="やってみて感じたこと、次に活かしたいこと…"></textarea></label>
+              </div>
+              <div class="editor-footnote"><span>✦</span> 自分のペースで、少しずつ。</div>
+            </form>
+          </section>
+        </div>
+      </section>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

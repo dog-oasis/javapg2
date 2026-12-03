@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 250" role="img" aria-label="シマエナガ">
+  <defs>
+    <linearGradient id="feather" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#fffefa"/>
+      <stop offset="1" stop-color="#eeeae3"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#f4f1eb"/>
+      <stop offset="1" stop-color="#d9ded9"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="155" cy="214" rx="79" ry="13" fill="#7c8c7b" opacity=".12"/>
+  <path d="M204 150c42-4 66-27 82-61-28 13-51 12-75 9" fill="none" stroke="#d5dad4" stroke-linecap="round" stroke-width="14"/>
+  <path d="M215 148c34-13 53-29 71-58" fill="none" stroke="#faf9f4" stroke-linecap="round" stroke-width="7"/>
+  <ellipse cx="148" cy="143" rx="81" ry="69" fill="url(#feather)"/>
+  <path d="M109 151c11-35 43-54 80-38 24 10 35 37 23 59-16 29-64 40-93 19-15-11-18-25-10-40Z" fill="url(#wing)"/>
+  <ellipse cx="111" cy="111" rx="51" ry="48" fill="url(#feather)"/>
+  <path d="M81 111c8-15 23-21 39-16 12 4 18 16 14 29-5 16-28 24-44 15-12-7-16-17-9-28Z" fill="#55504f"/>
+  <circle cx="106" cy="111" r="4.6" fill="#fffefa"/>
+  <circle cx="107" cy="111" r="2.2" fill="#373334"/>
+  <path d="m61 122-18 7 18 7c7-3 8-11 0-14Z" fill="#d5a276"/>
+  <path d="M134 69c-7-12-21-18-32-15 8-11 24-12 35-1 5-11 16-16 27-13-10 9-13 20-10 32" fill="#fffefa"/>
+  <path d="M128 202c-5 11-8 17-15 22m42-17c-1 9-2 15-6 20" fill="none" stroke="#bd9a7e" stroke-linecap="round" stroke-width="4"/>
+  <path d="m101 224-8 2m13 1-9 4m59-7-7 2m12 1-8 4" fill="none" stroke="#bd9a7e" stroke-linecap="round" stroke-width="2"/>
+  <path d="M74 145c-11 2-20 7-26 15m44 48c-10 2-19 8-25 16" fill="none" stroke="#d9ded9" stroke-linecap="round" stroke-width="5" opacity=".75"/>
+  <circle cx="76" cy="131" r="5" fill="#e4b9ad" opacity=".65"/>
+  <path d="M214 119c14-4 22-10 30-22" fill="none" stroke="#f8f7f1" stroke-linecap="round" stroke-width="5"/>
+</svg>

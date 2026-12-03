@@ -1,0 +1,309 @@
+const state = { pages: [], notes: [], activePageId: null, activeNoteId: null, expanded: new Set(), query: "" };
+const $ = (selector) => document.querySelector(selector);
+const pageTree = $("#page-tree");
+const homeView = $("#home-view");
+const pageView = $("#page-view");
+const noteForm = $("#note-form");
+const editorEmpty = $("#editor-empty");
+let toastTimer;
+
+async function api(path, values = null) {
+  const options = values === null ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+    body: new URLSearchParams(values)
+  };
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "処理に失敗しました。");
+  return result;
+}
+
+function showToast(message) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+function findPage(id) { return state.pages.find((page) => page.id === id); }
+function notesForPage(id) { return state.notes.filter((note) => note.pageId === id); }
+function childPages(parentId) { return state.pages.filter((page) => (page.parentId || null) === parentId); }
+function filtered(value) { return !state.query || value.toLocaleLowerCase().includes(state.query.toLocaleLowerCase()); }
+function pageIcon(name) {
+  const icons = ["▤", "✿", "◷", "⌁", "✎", "▧"];
+  let total = 0;
+  for (const char of name) total += char.charCodeAt(0);
+  return icons[total % icons.length];
+}
+function formatDate(timestamp) {
+  return new Intl.DateTimeFormat("ja-JP", { month: "short", day: "numeric" }).format(new Date(timestamp));
+}
+function noteExcerpt(note) {
+  const source = note.body || note.memo || note.reflection || "まだ本文はありません";
+  return source.replace(/\s+/g, " ").slice(0, 42);
+}
+
+function renderTree() {
+  pageTree.replaceChildren();
+  const build = (parentId, depth = 0) => {
+    const container = document.createDocumentFragment();
+    for (const page of childPages(parentId)) {
+      if (!filtered(page.name) && !state.pages.some((child) => child.parentId === page.id && filtered(child.name))) continue;
+      const hasChildren = childPages(page.id).length > 0;
+      const item = document.createElement("div");
+      item.className = "tree-item";
+      const row = document.createElement("div");
+      row.className = `tree-row${state.activePageId === page.id ? " selected" : ""}`;
+      row.style.paddingLeft = `${depth * 4}px`;
+      const expand = document.createElement("button");
+      expand.className = "tree-expand";
+      expand.type = "button";
+      expand.textContent = hasChildren ? (state.expanded.has(page.id) ? "▾" : "›") : "";
+      expand.setAttribute("aria-label", state.expanded.has(page.id) ? "子ページを閉じる" : "子ページを開く");
+      expand.addEventListener("click", (event) => { event.stopPropagation(); state.expanded.has(page.id) ? state.expanded.delete(page.id) : state.expanded.add(page.id); renderTree(); });
+      const open = document.createElement("button");
+      open.className = "tree-page-name";
+      open.type = "button";
+      const icon = document.createElement("span"); icon.className = "page-emoji"; icon.textContent = pageIcon(page.name);
+      const label = document.createElement("span"); label.textContent = page.name;
+      open.append(icon, label);
+      open.addEventListener("click", () => openPage(page.id));
+      const actions = document.createElement("span"); actions.className = "tree-actions";
+      actions.append(
+        treeAction("＋", "子ページを追加", () => createPage(page.id)),
+        treeAction("✎", "名前を変更", () => renamePage(page)),
+        treeAction("×", "ページを削除", () => removePage(page))
+      );
+      row.append(expand, open, actions);
+      item.append(row);
+      if (hasChildren && state.expanded.has(page.id)) {
+        const children = document.createElement("div"); children.className = "tree-children"; children.append(build(page.id, depth + 1)); item.append(children);
+      }
+      container.append(item);
+    }
+    return container;
+  };
+  pageTree.append(build(null));
+  $("#home-button").classList.toggle("active", state.activePageId === null);
+}
+
+function treeAction(symbol, label, action) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "tree-action"; button.textContent = symbol; button.title = label; button.setAttribute("aria-label", label);
+  button.addEventListener("click", (event) => { event.stopPropagation(); action(); });
+  return button;
+}
+
+function renderHome() {
+  const homePages = $("#home-pages");
+  homePages.replaceChildren();
+  const visiblePages = state.pages.filter((page) => !page.parentId && filtered(page.name));
+  if (!visiblePages.length) {
+    const empty = document.createElement("p"); empty.className = "note-list-empty"; empty.textContent = "ページはまだありません。右上の「新しいページ」から作成できます。"; homePages.append(empty);
+  }
+  for (const page of visiblePages) {
+    const card = document.createElement("button"); card.type = "button"; card.className = "home-page-card";
+    const icon = document.createElement("span"); icon.className = "home-page-icon"; icon.textContent = pageIcon(page.name);
+    const copy = document.createElement("span"); copy.className = "home-page-copy";
+    const title = document.createElement("strong"); title.textContent = page.name;
+    const count = document.createElement("small"); count.textContent = `${notesForPage(page.id).length} 件のノート`;
+    copy.append(title, count);
+    const arrow = document.createElement("span"); arrow.className = "card-arrow"; arrow.textContent = "↗";
+    card.append(icon, copy, arrow); card.addEventListener("click", () => openPage(page.id)); homePages.append(card);
+  }
+  const recent = $("#recent-notes"); recent.replaceChildren();
+  const matching = state.notes.filter((note) => filtered(note.title) || filtered(findPage(note.pageId)?.name || ""));
+  const recentNotes = matching.slice(0, 4);
+  $("#recent-count").textContent = `${matching.length} 件`;
+  if (!recentNotes.length) {
+    const empty = document.createElement("p"); empty.className = "note-list-empty"; empty.textContent = state.query ? "検索結果はありません。" : "ノートはまだありません。ページを開いて最初のノートを書いてみましょう。"; recent.append(empty);
+  }
+  for (const note of recentNotes) {
+    const button = document.createElement("button"); button.type = "button"; button.className = "recent-note";
+    const icon = document.createElement("span"); icon.className = "recent-note-icon"; icon.textContent = "✎";
+    const copy = document.createElement("span"); copy.className = "recent-note-copy";
+    const title = document.createElement("strong"); title.textContent = note.title;
+    const meta = document.createElement("small"); meta.textContent = `${findPage(note.pageId)?.name || "ページ"}　·　${formatDate(note.updatedAt)}`;
+    copy.append(title, meta);
+    const arrow = document.createElement("span"); arrow.className = "recent-note-arrow"; arrow.textContent = "↗";
+    button.append(icon, copy, arrow);
+    button.addEventListener("click", () => { openPage(note.pageId); selectNote(note.id); });
+    recent.append(button);
+  }
+}
+
+function renderPage() {
+  const page = findPage(state.activePageId);
+  if (!page) { goHome(); return; }
+  const ancestors = [];
+  let current = page;
+  while (current) { ancestors.unshift(current.name); current = current.parentId ? findPage(current.parentId) : null; }
+  const crumbs = $("#breadcrumbs"); crumbs.replaceChildren();
+  const root = document.createElement("span"); root.textContent = "わたしの場所";
+  const divider = document.createElement("span"); divider.className = "crumb-separator"; divider.textContent = "/";
+  const leaf = document.createElement("strong"); leaf.textContent = ancestors.join(" / ");
+  crumbs.append(root, divider, leaf);
+  $("#page-title").textContent = page.name;
+  $("#page-subtitle").textContent = `${notesForPage(page.id).length} 件のノート · このページに書いたことがここに集まります。`;
+  const notes = notesForPage(page.id).filter((note) => filtered(note.title) || filtered(noteExcerpt(note)));
+  $("#note-count").textContent = `${notes.length}`;
+  const list = $("#note-list"); list.replaceChildren();
+  if (!notes.length) {
+    const empty = document.createElement("div"); empty.className = "note-list-empty"; empty.textContent = state.query ? "検索結果はありません。" : "ノートはまだありません。\n右上のボタンから追加できます。"; list.append(empty);
+  }
+  for (const note of notes) {
+    const button = document.createElement("button"); button.type = "button"; button.className = `note-list-item${state.activeNoteId === note.id ? " selected" : ""}`;
+    const title = document.createElement("strong"); title.textContent = note.title;
+    const date = document.createElement("small"); date.textContent = `${formatDate(note.updatedAt)}　·　${noteExcerpt(note)}`;
+    button.append(title, date); button.addEventListener("click", () => selectNote(note.id)); list.append(button);
+  }
+}
+
+function showEditor(note = null) {
+  editorEmpty.classList.toggle("hidden", Boolean(note) || state.activeNoteId === "draft");
+  noteForm.classList.toggle("hidden", !(note || state.activeNoteId === "draft"));
+  if (!note && state.activeNoteId !== "draft") return;
+  $("#note-title").value = note?.title || "";
+  $("#note-body").value = note?.body || "";
+  $("#note-memo").value = note?.memo || "";
+  $("#note-reflection").value = note?.reflection || "";
+  $("#editing-status").textContent = note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
+  $("#delete-note-button").classList.toggle("hidden", !note);
+  if (!note) $("#note-title").focus();
+}
+
+function render() {
+  renderTree(); renderHome();
+  const isHome = state.activePageId === null;
+  homeView.classList.toggle("hidden", !isHome);
+  pageView.classList.toggle("hidden", isHome);
+  if (isHome) {
+    const crumbs = $("#breadcrumbs"); crumbs.replaceChildren();
+    const root = document.createElement("span"); root.textContent = "わたしの場所";
+    const divider = document.createElement("span"); divider.className = "crumb-separator"; divider.textContent = "/";
+    const leaf = document.createElement("strong"); leaf.textContent = "ホーム"; crumbs.append(root, divider, leaf);
+  } else { renderPage(); }
+}
+
+function goHome() {
+  state.activePageId = null; state.activeNoteId = null; render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openPage(id) {
+  state.activePageId = id; state.activeNoteId = null;
+  let page = findPage(id);
+  while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
+  render(); showEditor(null);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function selectNote(id) {
+  state.activeNoteId = id;
+  renderPage();
+  const note = state.notes.find((entry) => entry.id === id);
+  showEditor(note);
+}
+
+function startNewNote() {
+  if (!state.activePageId) {
+    const first = state.pages.find((page) => state.notes.some((note) => note.pageId === page.id)) || state.pages[0];
+    if (!first) { createPage(null); return; }
+    openPage(first.id);
+  }
+  state.activeNoteId = "draft";
+  renderPage(); showEditor(null);
+}
+
+async function createPage(parentId) {
+  const name = window.prompt(parentId ? "子ページの名前を入力してください" : "ページの名前を入力してください");
+  if (name === null) return;
+  try {
+    const page = await api("/api/pages", { name, parentId: parentId || "" });
+    state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
+    if (parentId) state.expanded.add(parentId);
+    render(); showEditor(null); showToast("ページを追加しました。");
+  } catch (error) { showToast(error.message); }
+}
+
+async function renamePage(page) {
+  const name = window.prompt("新しいページ名を入力してください", page.name);
+  if (name === null) return;
+  try {
+    await api("/api/pages/rename", { id: page.id, name });
+    page.name = name.trim(); render(); showToast("ページ名を変更しました。");
+  } catch (error) { showToast(error.message); }
+}
+
+async function removePage(page) {
+  if (!window.confirm(`「${page.name}」と、その子ページ・ノートを削除します。よろしいですか？`)) return;
+  try {
+    await api("/api/pages/delete", { id: page.id });
+    const removing = new Set([page.id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const entry of state.pages) if (removing.has(entry.parentId) && !removing.has(entry.id)) { removing.add(entry.id); changed = true; }
+    }
+    state.pages = state.pages.filter((entry) => !removing.has(entry.id));
+    state.notes = state.notes.filter((note) => !removing.has(note.pageId));
+    if (removing.has(state.activePageId)) { state.activePageId = null; state.activeNoteId = null; }
+    render(); showToast("ページを削除しました。");
+  } catch (error) { showToast(error.message); }
+}
+
+$("#home-button").addEventListener("click", goHome);
+$("#add-root-page").addEventListener("click", () => createPage(null));
+$("#home-add-page").addEventListener("click", () => createPage(null));
+$("#home-new-note").addEventListener("click", startNewNote);
+$("#new-note-button").addEventListener("click", startNewNote);
+$("#empty-new-note").addEventListener("click", startNewNote);
+$("#search").addEventListener("input", (event) => { state.query = event.target.value.trim(); render(); if (state.activePageId) { const note = state.notes.find((item) => item.id === state.activeNoteId); showEditor(note || null); } });
+
+noteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!state.activePageId) return;
+  const values = {
+    pageId: state.activePageId,
+    title: $("#note-title").value,
+    body: $("#note-body").value,
+    memo: $("#note-memo").value,
+    reflection: $("#note-reflection").value
+  };
+  try {
+    const note = state.activeNoteId === "draft"
+      ? await api("/api/notes", values)
+      : await api("/api/notes/update", { ...values, id: state.activeNoteId });
+    const index = state.notes.findIndex((item) => item.id === note.id);
+    if (index < 0) state.notes.push(note); else state.notes[index] = note;
+    state.activeNoteId = note.id; renderPage(); showEditor(note); renderHome(); showToast("ノートを保存しました。");
+  } catch (error) { showToast(error.message); }
+});
+
+$("#delete-note-button").addEventListener("click", async () => {
+  const note = state.notes.find((item) => item.id === state.activeNoteId);
+  if (!note || !window.confirm(`「${note.title}」を削除しますか？`)) return;
+  try {
+    await api("/api/notes/delete", { id: note.id });
+    state.notes = state.notes.filter((item) => item.id !== note.id); state.activeNoteId = null;
+    renderPage(); showEditor(null); renderHome(); showToast("ノートを削除しました。");
+  } catch (error) { showToast(error.message); }
+});
+
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); $("#search").focus(); }
+  if (event.key === "Escape" && document.activeElement === $("#search")) { $("#search").value = ""; state.query = ""; render(); }
+});
+
+async function init() {
+  try {
+    const data = await api("/api/bootstrap");
+    state.pages = data.pages; state.notes = data.notes;
+    render();
+  } catch (error) {
+    document.body.innerHTML = `<main style="max-width:560px;margin:15vh auto;padding:24px;font-family:sans-serif;color:#55504f"><h1>ノートを読み込めませんでした</h1><p>${error.message}</p><p>起動スクリプトからアプリを再起動してください。</p></main>`;
+  }
+}
+init();
