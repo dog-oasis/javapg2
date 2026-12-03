@@ -5,7 +5,7 @@ public class Item { // Itemという名前のクラスを定義する
         System.out.println(item); // つないだ文字列を表示して改行する
     boolean done = false;
 System.out.println(done);
-int count = "3";
+int count = 3;
 System.out.println("いま" + count + "件");} // mainメソッドの終わり
 } // Itemクラスの終わり
 
