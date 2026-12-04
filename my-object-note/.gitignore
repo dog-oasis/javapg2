@@ -1,3 +1,33 @@
+# 個人データ（ノート・設定・バックアップなど）
+/data/
+
+# データベースファイルとSQLiteの一時ファイル
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# バックアップファイル
+*.bak
+*.bak.*
+*.backup
+*.backup-*
+*.backup.*
+*.old
+*.orig
+*~
+
+# コンパイル・ビルド生成物
 /build/
-/data/notebook.tsv
-/data/notebook.tsv.tmp
+/out/
+/target/
+*.class
+*.jar
+
+# 一時ファイル
+*.tmp
+*.temp
+*.swp
+*.swo

@@ -30,7 +30,7 @@ public final class FileNotebookRepository implements NotebookRepository {
             String[] fields = line.split("\\t", -1);
             try {
                 if (fields[0].equals("P") && fields.length == 4) {
-                    pages.add(new Page(decode(fields[1]), decode(fields[2]).isEmpty() ? null : decode(fields[2]), decode(fields[3])));
+                    pages.add(new Page(decode(fields[1]), decode(fields[3]), decode(fields[2]).isEmpty() ? null : decode(fields[2])));
                 } else if (fields[0].equals("N") && fields.length == 8) {
                     notes.add(new Note(decode(fields[1]), decode(fields[2]), decode(fields[3]), decode(fields[4]),
                             decode(fields[5]), decode(fields[6]), Long.parseLong(fields[7])));
