@@ -1,4 +1,4 @@
-"""Optional real-browser test: Python 3 + installed Edge/Chrome; no extra packages.
+"""Note moves and sibling page ordering: Python 3 + Edge/Chrome; no extra packages.
 Run from my-object-note: python src/test/browser/note_move_test.py
 Only a temporary copy of the application and synthetic data are used.
 """
@@ -33,6 +33,7 @@ class DevTools:
         while self.input.readline() != b"\r\n":
             pass
         self.sequence = 0
+        self.events = []
 
     def call(self, method, params=None):
         self.sequence += 1
@@ -49,6 +50,8 @@ class DevTools:
             elif length == 127:
                 length = struct.unpack("!Q", self.input.read(8))[0]
             response = json.loads(self.input.read(length))
+            if "method" in response:
+                self.events.append(response)
             if response.get("id") == self.sequence:
                 assert "error" not in response, response
                 return response.get("result", {})
@@ -75,6 +78,33 @@ def port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def drag_page(client, source, target, position, allowed=True):
+    """Drag using browser mouse input, including the native HTML drag events."""
+    client.events.clear()
+    client.call("Input.setInterceptDrags", {"enabled": True})
+    start = client.js("(()=>{const r=document.querySelector('[data-page-id=\"" + source + "\"] .tree-page-name').getBoundingClientRect();return {x:r.left+30,y:r.top+r.height/2}})()")
+    target_selector = target if target.startswith("#") else '[data-page-id="' + target + '"]'
+    end = client.js("(()=>{const r=document.querySelector(" + json.dumps(target_selector) + ").getBoundingClientRect();return {x:r.left+65,y:" + ("r.top+3" if position == "before" else "r.bottom-3") + "}})()")
+    client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", **start})
+    client.call("Input.dispatchMouseEvent", {"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, **start})
+    for step in range(1, 9):
+        point = {key: start[key] + (end[key] - start[key]) * step / 8 for key in ["x", "y"]}
+        client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "button": "left", "buttons": 1, **point})
+        time.sleep(.05)
+    intercepted = next((event for event in client.events if event.get("method") == "Input.dragIntercepted"), None)
+    assert intercepted, "browser did not begin a native drag"
+    drag_data = intercepted["params"]["data"]
+    # ヘッドレス環境ではOSのドロップ操作をCDPで明示して完了させる。
+    for kind in ["dragEnter", "dragOver"]:
+        client.call("Input.dispatchDragEvent", {"type": kind, "data": drag_data, **end})
+    hint = client.js("document.querySelector(" + json.dumps(target_selector) + ").classList.contains('drop-" + position + "')")
+    client.call("Input.dispatchDragEvent", {"type": "drop", "data": drag_data, **end})
+    client.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, **end})
+    client.call("Input.setInterceptDrags", {"enabled": False})
+    assert hint == allowed, "incorrect drop hint / cross-level rejection"
+    client.wait("!pageSaving && draggedPageId === null")
 
 
 def stop(process):
@@ -113,6 +143,7 @@ def main():
         encode = lambda value: base64.b64encode(value.encode()).decode()
         rows = [["P", "source", "", "Source"], ["P", "dest", "", "Destination"],
                 ["P", "child", "dest", "Child"], ["P", "deep", "child", "Grandchild"],
+                ["P", "second", "dest", "Second"], ["P", "third", "dest", "Third"],
                 ["N", "note", "source", "Original", "Body", "Memo", "Reflection", "100"]]
         text = "\n".join("\t".join([row[0]] + [encode(v) for v in row[1:-1]] +
                                   ([row[-1]] if row[0] == "N" else [encode(row[-1])])) for row in rows)
@@ -147,6 +178,7 @@ def main():
                 with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json") as response:
                     target = next(t for t in json.load(response) if t["type"] == "page")
                 client = DevTools(target["webSocketDebuggerUrl"])
+                client.call("Emulation.setDeviceMetricsOverride", {"width": 1200, "height": 900, "deviceScaleFactor": 1, "mobile": False})
                 client.call("Page.navigate", {"url": url})
                 client.wait("typeof state !== 'undefined' && state.notes.length === 1")
                 client.js("openPage('source'); selectNote('note')")
@@ -195,6 +227,45 @@ def main():
                 client.js("startNewNote()")
                 assert client.js("$('#move-note-button').classList.contains('hidden')")
                 print("PASS browser: reload preserves move and contents; new unsaved note has no move action")
+                client.js("openPage('deep'); selectNote('note'); $('#note-body').value='Still editing after drag'; state.expanded.add('dest'); state.expanded.add('child'); renderTree()")
+                client.js("window.dragTrace=[]; ['dragstart','dragover','drop','dragend'].forEach(type=>document.addEventListener(type,e=>dragTrace.push({type,target:e.target.closest('.tree-row')?.dataset.pageId,drop:e.dataTransfer?.dropEffect})))")
+                with closing(sqlite3.connect(database)) as connection:
+                    original_notes = connection.execute("SELECT * FROM notes").fetchall()
+                    original_parents = connection.execute("SELECT id,parent_id FROM pages ORDER BY id").fetchall()
+                drag_page(client, "source", "dest", "after")
+                assert client.js("JSON.stringify(childPages(null).map(p=>p.id))") == '["dest","source"]', client.js("({pages:state.pages,toast:$('#toast').textContent,events:dragTrace.slice(-12)})")
+                assert client.js("$('#note-body').value==='Still editing after drag' && state.activeNoteId==='note'")
+                assert client.js("document.querySelector('[data-page-id=\"dest\"]').parentElement.querySelector('[data-page-id=\"deep\"]') !== null")
+                drag_page(client, "third", "child", "before")
+                assert client.js("JSON.stringify(childPages('dest').map(p=>p.id))") == '["third","child","second"]'
+                drag_page(client, "third", "second", "after")
+                assert client.js("JSON.stringify(childPages('dest').map(p=>p.id))") == '["child","second","third"]'
+                order_before_invalid = client.js("JSON.stringify(state.pages)")
+                drag_page(client, "child", "source", "before", allowed=False)
+                assert client.js("JSON.stringify(state.pages)") == order_before_invalid
+                drag_page(client, "source", "#note-body", "before", allowed=False)
+                assert client.js("$('#note-body').value==='Still editing after drag'")
+                print("PASS browser: native root/child drag up/down, drop hints, subtree, cross-level rejection, unsaved editor retained")
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    before_order = connection.execute("SELECT * FROM pages ORDER BY list_order").fetchall()
+                    connection.execute("CREATE TRIGGER fail_order BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END")
+                drag_page(client, "source", "dest", "before")
+                assert client.js("JSON.stringify(state.pages)") == order_before_invalid
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    assert connection.execute("SELECT * FROM pages ORDER BY list_order").fetchall() == before_order
+                    connection.execute("DROP TRIGGER fail_order")
+                assert client.js("$('#note-body').value==='Still editing after drag'")
+                drag_page(client, "source", "dest", "before")
+                assert client.js("JSON.stringify(childPages(null).map(p=>p.id))") == '["source","dest"]'
+                # 最後は変更後の順序で再読み込みし、DBの親子関係とノートも比較する。
+                drag_page(client, "source", "dest", "after")
+                client.call("Page.reload")
+                client.wait("typeof state !== 'undefined' && state.pages.length===6")
+                assert client.js("JSON.stringify(childPages(null).map(p=>p.id))") == '["dest","source"]'
+                with closing(sqlite3.connect(database)) as connection:
+                    assert connection.execute("SELECT id,parent_id FROM pages ORDER BY id").fetchall() == original_parents
+                    assert connection.execute("SELECT * FROM notes").fetchall() == original_notes
+                print("PASS browser: failed order rolls back DOM/DB, retry and reload persist, notes and parents unchanged")
             finally:
                 if client:
                     client.close()

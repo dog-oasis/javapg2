@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /** 画面やHTTP通信から独立した、ページとノートの操作です。 */
@@ -57,6 +58,27 @@ public final class NotebookService {
         List<Page> nextPages = new ArrayList<>(pages);
         nextPages.set(index, new Page(old.getId(), cleanName, old.getParentId()));
         persist(nextPages, notes);
+    }
+
+    /** 同じ親のページが占める位置だけを入れ替える。親IDやノートは変更しない。 */
+    public synchronized void reorderPage(String id, String targetId, String position) throws IOException {
+        if (!"before".equals(position) && !"after".equals(position)) throw new IllegalArgumentException("並び替え位置が不正です。");
+        Page moving = findPage(id);
+        Page target = findPage(targetId);
+        if (moving == null || target == null) throw new NotFoundException("ページが見つかりません。");
+        if (!Objects.equals(moving.getParentId(), target.getParentId())) throw new IllegalArgumentException("同じ親のページ同士で並び替えてください。");
+        if (id.equals(targetId)) return;
+        List<Page> siblings = new ArrayList<>();
+        for (Page page : pages) if (Objects.equals(page.getParentId(), moving.getParentId())) siblings.add(page);
+        siblings.remove(moving);
+        int targetIndex = siblings.indexOf(target);
+        siblings.add(targetIndex + (position.equals("after") ? 1 : 0), moving);
+        List<Page> nextPages = new ArrayList<>(pages);
+        int siblingIndex = 0;
+        for (int i = 0; i < nextPages.size(); i++) {
+            if (Objects.equals(nextPages.get(i).getParentId(), moving.getParentId())) nextPages.set(i, siblings.get(siblingIndex++));
+        }
+        if (!nextPages.equals(pages)) persist(nextPages, notes);
     }
 
     public synchronized void deletePage(String id) throws IOException {

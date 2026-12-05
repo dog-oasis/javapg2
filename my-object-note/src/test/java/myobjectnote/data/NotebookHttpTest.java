@@ -39,6 +39,15 @@ public final class NotebookHttpTest {
                             Files.readAllBytes(project.resolve("src/main/resources/public").resolve(resource))), "static file changed: " + resource);
                 }
                 String page = id(post(client, port, "/api/pages", 201, "name", "HTTP 日本語"));
+                String beforeOrderFailure = get(client, port, "/api/bootstrap");
+                post(client, port, "/api/pages/reorder", 400, "id", "child", "targetId", "other", "position", "before");
+                check(beforeOrderFailure.equals(get(client, port, "/api/bootstrap")), "cross-level reorder changed data");
+                sql(dataFolder, "CREATE TRIGGER order_fail BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END");
+                post(client, port, "/api/pages/reorder", 500, "id", page, "targetId", "root", "position", "before");
+                check(beforeOrderFailure.equals(get(client, port, "/api/bootstrap")), "failed reorder changed memory");
+                sql(dataFolder, "DROP TRIGGER order_fail");
+                post(client, port, "/api/pages/reorder", 200, "id", page, "targetId", "root", "position", "before");
+                check(disk(dataFolder).getPages().stream().filter(p -> p.getParentId() == null).findFirst().orElseThrow().getId().equals(page), "HTTP order not persisted");
                 String child = id(post(client, port, "/api/pages", 201, "name", "child", "parentId", page));
                 post(client, port, "/api/pages/rename", 200, "id", page, "name", "renamed via HTTP");
                 String note = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想"));

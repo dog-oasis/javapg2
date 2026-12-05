@@ -20,9 +20,10 @@ public final class SqliteNotebookRepositoryTest {
         s -> s.deletePage("root"),
         s -> s.addNote("child", "new note", "body", "memo", "reflection"),
         s -> s.updateNote("note", "other", "updated", "new body", "new memo", "new reflection"),
-        s -> s.deleteNote("note")
+        s -> s.deleteNote("note"),
+        s -> s.reorderPage("other", "root", "before")
     };
-    private static final String[] NAMES = {"addPage", "renamePage", "deletePage+descendants", "addNote", "updateNote+move", "deleteNote"};
+    private static final String[] NAMES = {"addPage", "renamePage", "deletePage+descendants", "addNote", "updateNote+move", "deleteNote", "reorderPage"};
 
     public static void main(String[] args) throws Exception {
         for (int i = 0; i < CHANGES.length; i++) {
@@ -34,6 +35,52 @@ public final class SqliteNotebookRepositoryTest {
                 test("read-only DB / retry / reload " + NAMES[i], folder -> failureAndRetry(folder, operation, "readonly"));
             }
         }
+        test("page order / children / append / restart / unchanged relationships and notes", folder -> {
+            SqliteNotebookRepository repository = NotebookMigrator.open(folder);
+            repository.save(seed());
+            NotebookService service = new NotebookService(repository);
+            String second = service.addPage("second child", "root").getId();
+            String third = service.addPage("third child", "root").getId();
+            check(siblingIds(service, "root").equals(Arrays.asList("child", second, third)), "new child was not appended");
+            service.reorderPage(third, "child", "before");
+            check(siblingIds(service, "root").equals(Arrays.asList(third, "child", second)), "upward child reorder failed");
+            service.reorderPage(third, second, "after");
+            check(siblingIds(service, "root").equals(Arrays.asList("child", second, third)), "downward child reorder failed");
+            service.reorderPage("other", "root", "before");
+            check(siblingIds(service, null).equals(Arrays.asList("other", "root")), "root reorder failed");
+            service.reorderPage("other", "root", "after");
+            check(siblingIds(service, null).equals(Arrays.asList("root", "other")), "root downward reorder failed");
+            String last = service.addPage("last root", null).getId();
+            check(siblingIds(service, null).equals(Arrays.asList("root", "other", last)), "new root was not appended");
+            NotebookService reopened = new NotebookService(NotebookMigrator.open(folder));
+            check(snapshot(service).equals(snapshot(reopened)), "order did not survive restart");
+            check(siblingIds(reopened, "child").equals(Arrays.asList("grandchild")), "grandchild relationship changed");
+            NotebookValidation.requireSame(new NotebookData(new ArrayList<>(), seed().getNotes()),
+                    new NotebookData(new ArrayList<>(), disk(folder).getNotes()));
+            for (var original : seed().getPages()) {
+                var current = reopened.getPages().stream().filter(p -> p.getId().equals(original.getId())).findFirst().orElseThrow();
+                check(java.util.Objects.equals(current.getParentId(), original.getParentId()) && current.getName().equals(original.getName()), "page content or parent changed");
+            }
+        });
+        test("invalid reorders / no-op never change saved state", folder -> {
+            SqliteNotebookRepository repository = NotebookMigrator.open(folder);
+            repository.save(seed());
+            NotebookService service = new NotebookService(repository);
+            var before = snapshot(service);
+            for (String[] values : Arrays.asList(new String[]{"root", "child", "before"},
+                    new String[]{"child", "other", "after"}, new String[]{"root", "other", "wrong"},
+                    new String[]{"missing", "root", "before"})) {
+                boolean rejected = false;
+                try { service.reorderPage(values[0], values[1], values[2]); }
+                catch (IllegalArgumentException | NotebookService.NotFoundException expected) { rejected = true; }
+                check(rejected, "invalid reorder accepted");
+                check(before.equals(snapshot(service)), "invalid reorder changed memory");
+            }
+            sql(folder, "CREATE TRIGGER prevent_save BEFORE UPDATE ON app_meta BEGIN SELECT RAISE(ABORT,'no-op must not save'); END");
+            service.reorderPage("root", "root", "before");
+            service.reorderPage("root", "other", "before");
+            NotebookValidation.requireSame(seed(), disk(folder));
+        });
         test("first run / empty state / no sample resurrection", folder -> {
             SqliteNotebookRepository repository = NotebookMigrator.open(folder);
             check(repository.load().isFirstRun(), "new DB not marked first run");
@@ -161,5 +208,12 @@ public final class SqliteNotebookRepositoryTest {
                     && n.getMemo().equals("new memo") && n.getReflection().equals("new reflection") && n.getUpdatedAt() > 100, "note not updated");
         }
         if (operation == 5) check(service.getNotes().stream().noneMatch(n -> n.getId().equals("note")), "note not deleted");
+        if (operation == 6) check(siblingIds(service, null).equals(Arrays.asList("other", "root")), "order not saved after retry");
+    }
+
+    private static List<String> siblingIds(NotebookService service, String parent) {
+        List<String> ids = new ArrayList<>();
+        for (var page : service.getPages()) if (java.util.Objects.equals(parent, page.getParentId())) ids.add(page.getId());
+        return ids;
     }
 }

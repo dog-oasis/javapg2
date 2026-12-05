@@ -7,6 +7,8 @@ const noteForm = $("#note-form");
 const editorEmpty = $("#editor-empty");
 const moveNoteDialog = $("#move-note-dialog");
 let noteSaving = false;
+let pageSaving = false;
+let draggedPageId = null;
 let toastTimer;
 
 async function api(path, values = null) {
@@ -59,6 +61,9 @@ function renderTree() {
       const row = document.createElement("div");
       row.className = `tree-row${state.activePageId === page.id ? " selected" : ""}`;
       row.style.paddingLeft = `${depth * 4}px`;
+      row.dataset.pageId = page.id;
+      row.draggable = true;
+      attachPageDrag(row, page);
       const expand = document.createElement("button");
       expand.className = "tree-expand";
       expand.type = "button";
@@ -97,6 +102,60 @@ function treeAction(symbol, label, action) {
   button.addEventListener("click", (event) => { event.stopPropagation(); action(); });
   return button;
 }
+
+function clearPageDropHints() {
+  pageTree.querySelectorAll(".drop-before, .drop-after").forEach((row) => row.classList.remove("drop-before", "drop-after"));
+}
+
+function attachPageDrag(row, page) {
+  const canDrop = () => !pageSaving && draggedPageId && draggedPageId !== page.id
+    && findPage(draggedPageId)?.parentId === page.parentId;
+  const positionAt = (event) => event.clientY < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 ? "before" : "after";
+  row.addEventListener("dragstart", (event) => {
+    if (pageSaving || event.target.closest(".tree-actions, .tree-expand")) { event.preventDefault(); return; }
+    draggedPageId = page.id;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", page.id);
+    row.classList.add("dragging");
+  });
+  row.addEventListener("dragover", (event) => {
+    clearPageDropHints();
+    if (!canDrop()) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    row.classList.add(`drop-${positionAt(event)}`);
+  });
+  row.addEventListener("dragleave", (event) => {
+    if (!row.contains(event.relatedTarget)) row.classList.remove("drop-before", "drop-after");
+  });
+  row.addEventListener("drop", async (event) => {
+    if (!canDrop()) return;
+    event.preventDefault();
+    const id = draggedPageId;
+    const position = positionAt(event);
+    draggedPageId = null; clearPageDropHints();
+    pageSaving = true;
+    try {
+      const result = await api("/api/pages/reorder", { id, targetId: page.id, position });
+      state.pages = result.pages;
+      // 編集欄は描き直さず、未保存の入力や選択中のノートをそのまま保つ。
+      renderTree(); renderHome();
+      showToast("ページの順番を保存しました。");
+    } catch (error) { showToast(error.message); }
+    finally { pageSaving = false; row.classList.remove("dragging"); }
+  });
+  row.addEventListener("dragend", () => { draggedPageId = null; row.classList.remove("dragging"); clearPageDropHints(); });
+}
+
+// ページを編集欄などへ落としても、ドラッグ用のIDが文章に挿入されないようにする。
+document.addEventListener("dragover", (event) => {
+  if (draggedPageId && !event.defaultPrevented) {
+    event.preventDefault(); event.dataTransfer.dropEffect = "none"; clearPageDropHints();
+  }
+});
+document.addEventListener("drop", (event) => {
+  if (draggedPageId) { event.preventDefault(); draggedPageId = null; clearPageDropHints(); }
+});
 
 function renderHome() {
   const homePages = $("#home-pages");
@@ -221,27 +280,35 @@ function startNewNote() {
 }
 
 async function createPage(parentId) {
+  if (pageSaving) return;
   const name = window.prompt(parentId ? "子ページの名前を入力してください" : "ページの名前を入力してください");
   if (name === null) return;
+  pageSaving = true;
   try {
     const page = await api("/api/pages", { name, parentId: parentId || "" });
     state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
     if (parentId) state.expanded.add(parentId);
     render(); showEditor(null); showToast("ページを追加しました。");
   } catch (error) { showToast(error.message); }
+  finally { pageSaving = false; }
 }
 
 async function renamePage(page) {
+  if (pageSaving) return;
   const name = window.prompt("新しいページ名を入力してください", page.name);
   if (name === null) return;
+  pageSaving = true;
   try {
     await api("/api/pages/rename", { id: page.id, name });
     page.name = name.trim(); render(); showToast("ページ名を変更しました。");
   } catch (error) { showToast(error.message); }
+  finally { pageSaving = false; }
 }
 
 async function removePage(page) {
+  if (pageSaving) return;
   if (!window.confirm(`「${page.name}」と、その子ページ・ノートを削除します。よろしいですか？`)) return;
+  pageSaving = true;
   try {
     await api("/api/pages/delete", { id: page.id });
     const removing = new Set([page.id]);
@@ -255,6 +322,7 @@ async function removePage(page) {
     if (removing.has(state.activePageId)) { state.activePageId = null; state.activeNoteId = null; }
     render(); showToast("ページを削除しました。");
   } catch (error) { showToast(error.message); }
+  finally { pageSaving = false; }
 }
 
 $("#home-button").addEventListener("click", goHome);

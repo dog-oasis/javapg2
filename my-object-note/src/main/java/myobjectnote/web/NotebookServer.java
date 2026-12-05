@@ -49,6 +49,10 @@ public final class NotebookServer {
                     service.renamePage(form.get("id"), form.get("name"));
                     send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
                     return;
+                case "/api/pages/reorder":
+                    service.reorderPage(form.get("id"), form.get("targetId"), form.get("position"));
+                    send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
+                    return;
                 case "/api/pages/delete":
                     service.deletePage(form.get("id"));
                     send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
