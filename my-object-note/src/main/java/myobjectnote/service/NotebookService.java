@@ -27,7 +27,7 @@ public final class NotebookService {
             notes.add(new Note(UUID.randomUUID().toString(), "study", "Javaの学習メモ",
                     "今日学んだことや、あとで調べたいことを書き留めます。\n\nここから自由に編集してください。",
                     "気になった用語：\n・クラス\n・メソッド", "次は小さなプログラムを書いて試してみる。", System.currentTimeMillis()));
-            persist();
+            persist(pages, notes);
         }
     }
 
@@ -43,8 +43,9 @@ public final class NotebookService {
         String cleanName = requireText(name, "ページ名");
         if (parentId != null && findPage(parentId) == null) throw new IllegalArgumentException("親ページが見つかりません。");
         Page page = new Page(UUID.randomUUID().toString(), cleanName, parentId);
-        pages.add(page);
-        persist();
+        List<Page> nextPages = new ArrayList<>(pages);
+        nextPages.add(page);
+        persist(nextPages, notes);
         return page;
     }
 
@@ -53,8 +54,9 @@ public final class NotebookService {
         int index = pageIndex(id);
         if (index < 0) throw new NotFoundException("ページが見つかりません。");
         Page old = pages.get(index);
-        pages.set(index, new Page(old.getId(), cleanName, old.getParentId()));
-        persist();
+        List<Page> nextPages = new ArrayList<>(pages);
+        nextPages.set(index, new Page(old.getId(), cleanName, old.getParentId()));
+        persist(nextPages, notes);
     }
 
     public synchronized void deletePage(String id) throws IOException {
@@ -65,16 +67,19 @@ public final class NotebookService {
             String parent = idsToDelete.get(i);
             for (Page page : pages) if (parent.equals(page.getParentId())) idsToDelete.add(page.getId());
         }
-        pages.removeIf(page -> idsToDelete.contains(page.getId()));
-        notes.removeIf(note -> idsToDelete.contains(note.getPageId()));
-        persist();
+        List<Page> nextPages = new ArrayList<>(pages);
+        List<Note> nextNotes = new ArrayList<>(notes);
+        nextPages.removeIf(page -> idsToDelete.contains(page.getId()));
+        nextNotes.removeIf(note -> idsToDelete.contains(note.getPageId()));
+        persist(nextPages, nextNotes);
     }
 
     public synchronized Note addNote(String pageId, String title, String body, String memo, String reflection) throws IOException {
         requirePage(pageId);
         Note note = new Note(UUID.randomUUID().toString(), pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis());
-        notes.add(note);
-        persist();
+        List<Note> nextNotes = new ArrayList<>(notes);
+        nextNotes.add(note);
+        persist(pages, nextNotes);
         return note;
     }
 
@@ -83,16 +88,18 @@ public final class NotebookService {
         int index = noteIndex(id);
         if (index < 0) throw new NotFoundException("ノートが見つかりません。");
         Note note = new Note(id, pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis());
-        notes.set(index, note);
-        persist();
+        List<Note> nextNotes = new ArrayList<>(notes);
+        nextNotes.set(index, note);
+        persist(pages, nextNotes);
         return note;
     }
 
     public synchronized void deleteNote(String id) throws IOException {
         int index = noteIndex(id);
         if (index < 0) throw new NotFoundException("ノートが見つかりません。");
-        notes.remove(index);
-        persist();
+        List<Note> nextNotes = new ArrayList<>(notes);
+        nextNotes.remove(index);
+        persist(pages, nextNotes);
     }
 
     private void requirePage(String id) {
@@ -101,7 +108,15 @@ public final class NotebookService {
     private Page findPage(String id) { for (Page page : pages) if (page.getId().equals(id)) return page; return null; }
     private int pageIndex(String id) { for (int i = 0; i < pages.size(); i++) if (pages.get(i).getId().equals(id)) return i; return -1; }
     private int noteIndex(String id) { for (int i = 0; i < notes.size(); i++) if (notes.get(i).getId().equals(id)) return i; return -1; }
-    private void persist() throws IOException { repository.save(new NotebookData(pages, notes)); }
+    private void persist(List<Page> nextPages, List<Note> nextNotes) throws IOException {
+        NotebookData next = new NotebookData(nextPages, nextNotes);
+        repository.save(next);
+        // 保存が成功してから、メモリ上の状態を確定する。
+        pages.clear();
+        pages.addAll(next.getPages());
+        notes.clear();
+        notes.addAll(next.getNotes());
+    }
     private static String normalizeTitle(String title) { return title == null || title.isBlank() ? "無題のノート" : title.trim(); }
     private static String requireText(String text, String label) { if (text == null || text.isBlank()) throw new IllegalArgumentException(label + "を入力してください。"); return text.trim(); }
     private static String value(String text) { return text == null ? "" : text; }

@@ -57,12 +57,18 @@ public final class FileNotebookRepository implements NotebookRepository {
             lines.add(String.join("\t", "N", encode(note.getId()), encode(note.getPageId()), encode(note.getTitle()),
                     encode(note.getBody()), encode(note.getMemo()), encode(note.getReflection()), Long.toString(note.getUpdatedAt())));
         }
-        Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.write(temp, lines, StandardCharsets.UTF_8);
+        Path temp = Files.createTempFile(file.toAbsolutePath().getParent(), "notebook-", ".tmp");
         try {
+            Files.write(temp, lines, StandardCharsets.UTF_8);
+            // 一括置換が使えない場合も、既存ファイルを通常の上書きで危険にさらさない。
             Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-            Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException exception) {
+            try {
+                Files.deleteIfExists(temp);
+            } catch (IOException cleanupException) {
+                exception.addSuppressed(cleanupException);
+            }
+            throw exception;
         }
     }
 
