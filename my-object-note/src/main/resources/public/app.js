@@ -5,6 +5,8 @@ const homeView = $("#home-view");
 const pageView = $("#page-view");
 const noteForm = $("#note-form");
 const editorEmpty = $("#editor-empty");
+const moveNoteDialog = $("#move-note-dialog");
+let noteSaving = false;
 let toastTimer;
 
 async function api(path, values = null) {
@@ -171,6 +173,7 @@ function showEditor(note = null) {
   $("#note-reflection").value = note?.reflection || "";
   $("#editing-status").textContent = note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
   $("#delete-note-button").classList.toggle("hidden", !note);
+  $("#move-note-button").classList.toggle("hidden", !note);
   if (!note) $("#note-title").focus();
 }
 
@@ -264,14 +267,9 @@ $("#search").addEventListener("input", (event) => { state.query = event.target.v
 
 noteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!state.activePageId) return;
-  const values = {
-    pageId: state.activePageId,
-    title: $("#note-title").value,
-    body: $("#note-body").value,
-    memo: $("#note-memo").value,
-    reflection: $("#note-reflection").value
-  };
+  if (!state.activePageId || noteSaving) return;
+  const values = editorValues(state.activePageId);
+  setNoteSaving(true);
   try {
     const note = state.activeNoteId === "draft"
       ? await api("/api/notes", values)
@@ -280,6 +278,74 @@ noteForm.addEventListener("submit", async (event) => {
     if (index < 0) state.notes.push(note); else state.notes[index] = note;
     state.activeNoteId = note.id; renderPage(); showEditor(note); renderHome(); showToast("ノートを保存しました。");
   } catch (error) { showToast(error.message); }
+  finally { setNoteSaving(false); }
+});
+
+function editorValues(pageId) {
+  return {
+    pageId,
+    title: $("#note-title").value,
+    body: $("#note-body").value,
+    memo: $("#note-memo").value,
+    reflection: $("#note-reflection").value
+  };
+}
+
+function setNoteSaving(saving) {
+  noteSaving = saving;
+  noteForm.querySelectorAll("input, textarea, button").forEach((control) => { control.disabled = saving; });
+  $("#move-note-form").querySelectorAll("select, button").forEach((control) => { control.disabled = saving; });
+}
+
+$("#move-note-button").addEventListener("click", () => {
+  if (noteSaving || !state.notes.some((note) => note.id === state.activeNoteId)) return;
+  $("#move-note-error").textContent = "";
+  $("#move-note-error").classList.add("hidden");
+  const select = $("#move-note-page");
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = ""; placeholder.textContent = "移動先を選んでください";
+  placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
+  for (const page of state.pages) {
+    const names = [page.name];
+    let parent = findPage(page.parentId);
+    while (parent) { names.unshift(parent.name); parent = findPage(parent.parentId); }
+    const option = document.createElement("option");
+    option.value = page.id;
+    option.textContent = names.join(" / ") + (page.id === state.activePageId ? "（現在のページ）" : "");
+    option.disabled = page.id === state.activePageId;
+    select.append(option);
+  }
+  moveNoteDialog.showModal();
+});
+
+$("#cancel-move-note").addEventListener("click", () => { if (!noteSaving) moveNoteDialog.close(); });
+moveNoteDialog.addEventListener("cancel", (event) => { if (noteSaving) event.preventDefault(); });
+// 保存中は全操作を無効化してフォーカスが外れるため、documentでもEscapeを止める。
+document.addEventListener("keydown", (event) => {
+  if (moveNoteDialog.open && noteSaving && event.key === "Escape") event.preventDefault();
+}, true);
+
+$("#move-note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = state.activeNoteId;
+  const pageId = $("#move-note-page").value;
+  if (noteSaving || !state.notes.some((note) => note.id === id) || !findPage(pageId) || pageId === state.activePageId) return;
+  const values = editorValues(pageId);
+  setNoteSaving(true);
+  try {
+    // 内容と所属先を1回で保存し、成功するまで画面側の所属先も変更しない。
+    const note = await api("/api/notes/update", { ...values, id });
+    const index = state.notes.findIndex((item) => item.id === note.id);
+    state.notes[index] = note;
+    moveNoteDialog.close();
+    openPage(note.pageId); selectNote(note.id);
+    showToast("ノートを移動しました。");
+  } catch (error) {
+    $("#move-note-error").textContent = error.message;
+    $("#move-note-error").classList.remove("hidden");
+  }
+  finally { setNoteSaving(false); }
 });
 
 $("#delete-note-button").addEventListener("click", async () => {

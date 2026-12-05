@@ -149,6 +149,15 @@ kbd { flex: none; border: 1px solid #ebe6e0; border-radius: 4px; padding: 2px 4p
 .save-button:hover { background: #74846f; }
 .save-button span { margin-left: 5px; }
 .delete-note-button { padding: 6px 8px; border: 0; background: transparent; color: #b28484; font-size: 9px; }
+.move-note-button { padding: 6px 8px; border: 0; background: transparent; color: var(--muted); font-size: 9px; }
+.move-note-dialog { width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); }
+.move-note-dialog::backdrop { background: rgba(85,80,79,.25); }
+.move-note-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.move-note-dialog p { margin-bottom: 20px; color: var(--muted); font-size: 12px; }
+.move-note-dialog select { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); color: var(--ink); font: inherit; }
+.move-note-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 20px; }
+.move-note-actions .soft-button { margin-top: 0; }
+.move-note-dialog button:disabled, .move-note-button:disabled { cursor: wait; opacity: .6; }
 .field-label { display: block; margin: 12px 0 8px; color: #a09893; font-size: 9px; letter-spacing: .04em; }
 .title-label { margin-top: 0; }
 .title-input { width: 100%; padding: 2px 0 11px; border: 0; border-bottom: 1px solid #eee8e2; outline: 0; background: transparent; color: #514a48; font-family: var(--serif); font-size: 23px; }

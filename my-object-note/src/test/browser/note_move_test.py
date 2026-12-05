@@ -1,0 +1,206 @@
+"""Optional real-browser test: Python 3 + installed Edge/Chrome; no extra packages.
+Run from my-object-note: python src/test/browser/note_move_test.py
+Only a temporary copy of the application and synthetic data are used.
+"""
+import base64
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+
+class DevTools:
+    """Small local WebSocket client for Chrome DevTools Protocol."""
+    def __init__(self, url):
+        from urllib.parse import urlsplit
+        address = urlsplit(url)
+        self.socket = socket.create_connection((address.hostname, address.port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode()
+        request = (f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\n"
+                   f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                   "Sec-WebSocket-Version: 13\r\n\r\n")
+        self.socket.sendall(request.encode())
+        self.input = self.socket.makefile("rb")
+        assert b"101" in self.input.readline(), "WebSocket handshake failed"
+        while self.input.readline() != b"\r\n":
+            pass
+        self.sequence = 0
+
+    def call(self, method, params=None):
+        self.sequence += 1
+        payload = json.dumps({"id": self.sequence, "method": method, "params": params or {}}).encode()
+        mask = os.urandom(4)
+        size = len(payload)
+        header = bytes([0x81, 0x80 | size]) if size < 126 else bytes([0x81, 0xfe]) + struct.pack("!H", size)
+        self.socket.sendall(header + mask + bytes(value ^ mask[i % 4] for i, value in enumerate(payload)))
+        while True:
+            first, second = self.input.read(2)
+            length = second & 127
+            if length == 126:
+                length = struct.unpack("!H", self.input.read(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", self.input.read(8))[0]
+            response = json.loads(self.input.read(length))
+            if response.get("id") == self.sequence:
+                assert "error" not in response, response
+                return response.get("result", {})
+
+    def js(self, expression):
+        result = self.call("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": True})
+        assert "exceptionDetails" not in result, result
+        return result.get("result", {}).get("value")
+
+    def wait(self, expression):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if self.js(expression):
+                return
+            time.sleep(.05)
+        raise AssertionError("Timeout: " + expression)
+
+    def close(self):
+        self.input.close()
+        self.socket.close()
+
+
+def port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def stop(process):
+    if process is None or process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        import signal
+        os.killpg(process.pid, signal.SIGTERM)
+    process.wait(timeout=10)
+
+
+def main():
+    root = Path(__file__).resolve().parents[3]
+    candidates = [shutil.which("msedge"), shutil.which("google-chrome"), shutil.which("chromium"),
+                  r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                  r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    browser = next((p for p in candidates if p and Path(p).is_file()), None)
+    if not browser:
+        raise SystemExit("SKIP: installed Edge/Chrome not found")
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryDirectory(prefix="note-move-browser-") as temporary:
+        folder = Path(temporary)
+        project = folder / "project with spaces"
+        project.mkdir()
+        shutil.copytree(root / "src/main", project / "src/main")
+        shutil.copytree(root / "lib", project / "lib")
+        for script in ["run.bat", "run.sh"]:
+            shutil.copy2(root / script, project / script)
+        data = project / "data"
+        data.mkdir()
+        encode = lambda value: base64.b64encode(value.encode()).decode()
+        rows = [["P", "source", "", "Source"], ["P", "dest", "", "Destination"],
+                ["P", "child", "dest", "Child"], ["P", "deep", "child", "Grandchild"],
+                ["N", "note", "source", "Original", "Body", "Memo", "Reflection", "100"]]
+        text = "\n".join("\t".join([row[0]] + [encode(v) for v in row[1:-1]] +
+                                  ([row[-1]] if row[0] == "N" else [encode(row[-1])])) for row in rows)
+        (data / "notebook.tsv").write_text(text, encoding="utf-8")
+        http_port = port()
+        command = ["cmd.exe", "/d", "/c", "run.bat", str(http_port)] if os.name == "nt" else ["sh", "run.sh", str(http_port)]
+        server = chrome = client = None
+        with (folder / "server.log").open("wb") as log:
+            try:
+                server = subprocess.Popen(command, cwd=project, stdout=log, stderr=log, **flags)
+                url = f"http://127.0.0.1:{http_port}"
+                deadline = time.monotonic() + 60
+                while True:
+                    try:
+                        with urllib.request.urlopen(url + "/api/bootstrap", timeout=1) as response:
+                            assert response.status == 200
+                        break
+                    except OSError:
+                        if time.monotonic() > deadline or server.poll() is not None:
+                            raise AssertionError("Server startup failed")
+                        time.sleep(.1)
+                profile = folder / "browser-profile"
+                chrome = subprocess.Popen([browser, "--headless=new", "--no-first-run", "--disable-background-networking",
+                                           "--disable-component-update", "--disable-sync", "--remote-debugging-port=0",
+                                           f"--user-data-dir={profile}", "about:blank"],
+                                          stdout=subprocess.DEVNULL, stderr=log, **flags)
+                deadline = time.monotonic() + 30
+                while not (profile / "DevToolsActivePort").exists():
+                    assert time.monotonic() < deadline and chrome.poll() is None, "Browser startup failed"
+                    time.sleep(.1)
+                debug_port = (profile / "DevToolsActivePort").read_text().splitlines()[0]
+                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json") as response:
+                    target = next(t for t in json.load(response) if t["type"] == "page")
+                client = DevTools(target["webSocketDebuggerUrl"])
+                client.call("Page.navigate", {"url": url})
+                client.wait("typeof state !== 'undefined' && state.notes.length === 1")
+                client.js("openPage('source'); selectNote('note')")
+                assert client.js("!$('#move-note-button').classList.contains('hidden')")
+                contents = {"title": "Unsaved title", "body": "Unsaved body\n日本語 🐦", "memo": "Unsaved memo", "reflection": "Unsaved reflection"}
+                fill = "Object.entries(" + json.dumps(contents) + ").forEach(([key,value])=>$('#note-'+key).value=value)"
+                client.js(fill + "; $('#move-note-button').click()")
+                assert client.js("moveNoteDialog.open && [...$('#move-note-page').options].some(o=>o.value==='deep' && o.textContent==='Destination / Child / Grandchild')")
+                assert client.js("[...$('#move-note-page').options].find(o=>o.value==='source').disabled")
+                client.js("$('#cancel-move-note').click()")
+                assert client.js("!moveNoteDialog.open && $('#note-title').value==='Unsaved title' && state.activePageId==='source'")
+                print("PASS browser: menu, child/grandchild choices, current page disabled, cancel retains draft")
+                client.js("$('#move-note-button').click()")
+                client.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                client.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                client.wait("!moveNoteDialog.open")
+                assert client.js("!moveNoteDialog.open && $('#note-title').value==='Unsaved title'")
+                database = data / "notebook.db"
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    before = connection.execute("SELECT * FROM notes").fetchall()
+                    connection.execute("CREATE TRIGGER fail_move BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END")
+                client.js("$('#move-note-button').click(); $('#move-note-page').value='deep'; $('#move-note-form').requestSubmit()")
+                client.wait("!noteSaving && !$('#move-note-error').classList.contains('hidden')")
+                assert client.js("moveNoteDialog.open && state.activePageId==='source' && state.notes[0].pageId==='source'")
+                assert client.js("JSON.stringify(editorValues('source'))") == json.dumps({"pageId": "source", **contents}, ensure_ascii=False, separators=(",", ":"))
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    assert connection.execute("SELECT * FROM notes").fetchall() == before
+                    connection.execute("DROP TRIGGER fail_move")
+                print("PASS browser: failed move keeps editor, membership, database; error shown in dialog")
+                client.js("window.originalFetch=window.fetch; window.fetch=async (...args)=>{await new Promise(resolve=>window.resumeMove=resolve); return originalFetch(...args)}; $('#move-note-form').requestSubmit()")
+                assert client.js("noteSaving && $('#confirm-move-note').disabled && $('#cancel-move-note').disabled")
+                client.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                client.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                assert client.js("moveNoteDialog.open")
+                client.js("$('#move-note-form').requestSubmit(); window.fetch=window.originalFetch; window.resumeMove()")
+                client.wait("!noteSaving && !moveNoteDialog.open")
+                assert client.js("state.activePageId==='deep' && state.activeNoteId==='note' && state.notes.length===1 && state.expanded.has('dest') && state.expanded.has('child')")
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    saved = connection.execute("SELECT id,page_id,title,body,memo,reflection FROM notes").fetchall()
+                    assert saved == [("note", "deep", contents["title"], contents["body"], contents["memo"], contents["reflection"])]
+                print("PASS browser: retry saves unsaved fields and page_id once, prevents duplicate submit, opens destination")
+                client.call("Page.reload")
+                client.wait("typeof state !== 'undefined' && state.notes.length===1 && state.notes[0].pageId==='deep'")
+                client.js("openPage('deep'); selectNote('note')")
+                assert client.js("$('#note-body').value") == contents["body"]
+                client.js("startNewNote()")
+                assert client.js("$('#move-note-button').classList.contains('hidden')")
+                print("PASS browser: reload preserves move and contents; new unsaved note has no move action")
+            finally:
+                if client:
+                    client.close()
+                stop(chrome)
+                stop(server)
+
+
+if __name__ == "__main__":
+    main()

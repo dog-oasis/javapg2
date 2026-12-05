@@ -42,15 +42,37 @@ public final class NotebookHttpTest {
                 String child = id(post(client, port, "/api/pages", 201, "name", "child", "parentId", page));
                 post(client, port, "/api/pages/rename", 200, "id", page, "name", "renamed via HTTP");
                 String note = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想"));
+                // 同じIDの所属先を変更する。別ページ・孫ページも選べ、内容と件数を保つ。
+                int noteCount = disk(dataFolder).getNotes().size();
+                for (String destination : Arrays.asList("other", "grandchild", child)) {
+                    post(client, port, "/api/notes/update", 200, "id", note, "pageId", destination,
+                            "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想");
+                    NotebookData moved = disk(dataFolder);
+                    check(moved.getNotes().size() == noteCount, "move duplicated a note");
+                    var movedNote = moved.getNotes().stream().filter(n -> n.getId().equals(note)).findFirst().orElseThrow();
+                    check(movedNote.getPageId().equals(destination) && movedNote.getTitle().equals("HTTP note")
+                            && movedNote.getBody().equals("本文\n🐦") && movedNote.getMemo().equals("メモ")
+                            && movedNote.getReflection().equals("感想"), "move changed contents");
+                }
+                String beforeInvalid = get(client, port, "/api/bootstrap");
+                post(client, port, "/api/notes/update", 400, "id", note, "pageId", "missing-page", "title", "invalid");
+                check(beforeInvalid.equals(get(client, port, "/api/bootstrap")), "invalid move changed memory");
                 post(client, port, "/api/notes/update", 200, "id", note, "pageId", child, "title", "updated HTTP note", "body", "new body", "memo", "new memo", "reflection", "new reflection");
                 String before = get(client, port, "/api/bootstrap");
                 check(before.contains("updated HTTP note") && before.contains("renamed via HTTP"), "CRUD did not reach bootstrap");
                 NotebookData saved = disk(dataFolder);
                 sql(dataFolder, "CREATE TRIGGER http_fail BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END");
-                post(client, port, "/api/notes/update", 500, "id", note, "pageId", child, "title", "must not remain", "body", "failed");
+                post(client, port, "/api/notes/update", 500, "id", note, "pageId", "other", "title", "must not remain", "body", "failed");
                 check(before.equals(get(client, port, "/api/bootstrap")), "failed HTTP save changed memory");
                 NotebookValidation.requireSame(saved, disk(dataFolder));
                 sql(dataFolder, "DROP TRIGGER http_fail");
+                post(client, port, "/api/notes/update", 200, "id", note, "pageId", "grandchild",
+                        "title", "updated HTTP note", "body", "new body", "memo", "new memo", "reflection", "new reflection");
+                String afterMove = get(client, port, "/api/bootstrap");
+                stop(process);
+                process = start(project, port);
+                waitForStartup(process, client, port, project);
+                check(afterMove.equals(get(client, port, "/api/bootstrap")), "move was lost after server restart");
                 post(client, port, "/api/notes/delete", 200, "id", note);
                 String cascadeNote = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "cascade note"));
                 post(client, port, "/api/pages/delete", 200, "id", page);

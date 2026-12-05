@@ -107,6 +107,7 @@
               <div class="editor-toolbar">
                 <span class="editing-label"><i></i><span id="editing-status">新しいノート</span></span>
                 <div class="editor-actions">
+                  <button class="move-note-button hidden" id="move-note-button" type="button">移動</button>
                   <button class="delete-note-button hidden" id="delete-note-button" type="button">削除</button>
                   <button class="save-button" type="submit">保存する <span>↗</span></button>
                 </div>
@@ -125,6 +126,19 @@
           </section>
         </div>
       </section>
+      <dialog id="move-note-dialog" class="move-note-dialog" aria-labelledby="move-note-heading" aria-describedby="move-note-description">
+        <form id="move-note-form">
+          <h2 id="move-note-heading">ノートを移動</h2>
+          <p id="move-note-description">入力中の内容も一緒に保存して移動します。</p>
+          <label class="field-label" for="move-note-page">移動先のページ</label>
+          <select id="move-note-page" required></select>
+          <p id="move-note-error" class="hidden" role="alert"></p>
+          <div class="move-note-actions">
+            <button id="cancel-move-note" class="soft-button" type="button">キャンセル</button>
+            <button id="confirm-move-note" class="save-button" type="submit">移動する</button>
+          </div>
+        </form>
+      </dialog>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </main>
   </div>
