@@ -1,0 +1,137 @@
+package myobjectnote.data;
+
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.regex.Pattern;
+import static myobjectnote.data.TestSupport.*;
+
+/** 実際の起動スクリプトを、空白を含むテスト専用フォルダで実行する。 */
+public final class NotebookHttpTest {
+    public static void main(String[] args) throws Exception {
+        test("startup script / HTTP CRUD / HTTP failure / restart / unchanged static files", folder -> {
+            Path project = folder.resolve("project with spaces");
+            Files.createDirectories(project);
+            copyTree(Path.of("src/main"), project.resolve("src/main"));
+            copyTree(Path.of("lib"), project.resolve("lib"));
+            Files.copy(Path.of("run.bat"), project.resolve("run.bat"));
+            Files.copy(Path.of("run.sh"), project.resolve("run.sh"));
+            Path dataFolder = project.resolve("data");
+            new FileNotebookRepository(dataFolder.resolve("notebook.tsv")).save(seed());
+            int port;
+            try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+            Process process = start(project, port);
+            try {
+                waitForStartup(process, client, port, project);
+                for (String resource : Arrays.asList("index.html", "styles.css", "app.js", "images/shimaenaga.svg")) {
+                    HttpResponse<byte[]> response = client.send(HttpRequest.newBuilder(uri(port, "/" + resource)).build(), HttpResponse.BodyHandlers.ofByteArray());
+                    check(response.statusCode() == 200 && Arrays.equals(response.body(),
+                            Files.readAllBytes(project.resolve("src/main/resources/public").resolve(resource))), "static file changed: " + resource);
+                }
+                String page = id(post(client, port, "/api/pages", 201, "name", "HTTP 日本語"));
+                String child = id(post(client, port, "/api/pages", 201, "name", "child", "parentId", page));
+                post(client, port, "/api/pages/rename", 200, "id", page, "name", "renamed via HTTP");
+                String note = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想"));
+                post(client, port, "/api/notes/update", 200, "id", note, "pageId", child, "title", "updated HTTP note", "body", "new body", "memo", "new memo", "reflection", "new reflection");
+                String before = get(client, port, "/api/bootstrap");
+                check(before.contains("updated HTTP note") && before.contains("renamed via HTTP"), "CRUD did not reach bootstrap");
+                NotebookData saved = disk(dataFolder);
+                sql(dataFolder, "CREATE TRIGGER http_fail BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END");
+                post(client, port, "/api/notes/update", 500, "id", note, "pageId", child, "title", "must not remain", "body", "failed");
+                check(before.equals(get(client, port, "/api/bootstrap")), "failed HTTP save changed memory");
+                NotebookValidation.requireSame(saved, disk(dataFolder));
+                sql(dataFolder, "DROP TRIGGER http_fail");
+                post(client, port, "/api/notes/delete", 200, "id", note);
+                String cascadeNote = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "cascade note"));
+                post(client, port, "/api/pages/delete", 200, "id", page);
+                String after = get(client, port, "/api/bootstrap");
+                check(!after.contains(page) && !after.contains(child) && !after.contains(note) && !after.contains(cascadeNote), "cascade delete failed");
+                NotebookValidation.requireSame(seed(), disk(dataFolder));
+                stop(process);
+                process = start(project, port);
+                waitForStartup(process, client, port, project);
+                check(after.equals(get(client, port, "/api/bootstrap")), "restart changed saved data");
+            } finally { stop(process); }
+        });
+    }
+
+    private static Process start(Path project, int port) throws IOException {
+        ProcessBuilder command = System.getProperty("os.name").startsWith("Windows")
+                ? new ProcessBuilder("cmd.exe", "/d", "/c", "run.bat", Integer.toString(port))
+                : new ProcessBuilder("/bin/sh", "run.sh", Integer.toString(port));
+        return command.directory(project.toFile()).redirectErrorStream(true)
+                .redirectOutput(project.resolve("test-server.log").toFile()).start();
+    }
+
+    private static void waitForStartup(Process process, HttpClient client, int port, Path project) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline && process.isAlive()) {
+            try { get(client, port, "/api/bootstrap"); return; } catch (IOException expected) { /* compilation/startup */ }
+            process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+        throw new AssertionError("server did not start: " + Files.readString(project.resolve("test-server.log")));
+    }
+
+    private static void stop(Process process) throws Exception {
+        if (process == null) return;
+        // 自分が起動したテスト用プロセスとその子だけを終了する。
+        ProcessHandle[] children = process.descendants().toArray(ProcessHandle[]::new);
+        for (int i = children.length - 1; i >= 0; i--) children[i].destroy();
+        process.destroy();
+        process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+        for (ProcessHandle child : children) if (child.isAlive()) child.destroyForcibly();
+        if (process.isAlive()) process.destroyForcibly();
+        process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+        for (ProcessHandle child : children) {
+            try { child.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (java.util.concurrent.TimeoutException exception) { throw new IOException("test child did not stop", exception); }
+        }
+    }
+
+    private static URI uri(int port, String path) { return URI.create("http://127.0.0.1:" + port + path); }
+
+    private static String get(HttpClient client, int port, String path) throws Exception {
+        HttpResponse<String> response = client.send(HttpRequest.newBuilder(uri(port, path)).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofString());
+        check(response.statusCode() == 200, "GET status " + response.statusCode());
+        return response.body();
+    }
+
+    private static String post(HttpClient client, int port, String path, int expected, String... fields) throws Exception {
+        StringBuilder form = new StringBuilder();
+        for (int i = 0; i < fields.length; i += 2) {
+            if (form.length() > 0) form.append('&');
+            form.append(URLEncoder.encode(fields[i], StandardCharsets.UTF_8)).append('=')
+                    .append(URLEncoder.encode(fields[i + 1], StandardCharsets.UTF_8));
+        }
+        HttpResponse<String> response = client.send(HttpRequest.newBuilder(uri(port, path)).timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString(form.toString())).build(), HttpResponse.BodyHandlers.ofString());
+        check(response.statusCode() == expected, "POST " + path + " expected " + expected + " got " + response.statusCode());
+        return response.body();
+    }
+
+    private static String id(String json) {
+        var match = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(json);
+        check(match.find(), "response has no id");
+        return match.group(1);
+    }
+
+    private static void copyTree(Path source, Path destination) throws IOException {
+        try (var paths = Files.walk(source)) {
+            for (Path path : paths.toArray(Path[]::new)) {
+                Path target = destination.resolve(source.relativize(path));
+                if (Files.isDirectory(path)) Files.createDirectories(target); else Files.copy(path, target);
+            }
+        }
+    }
+}

@@ -25,6 +25,7 @@
 /target/
 *.class
 *.jar
+!/lib/sqlite-jdbc-3.54.1.0.jar
 
 # 一時ファイル
 *.tmp

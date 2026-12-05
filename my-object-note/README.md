@@ -1,11 +1,12 @@
 # My Object Note
 
-「白樺の森から始まる、私の一日。」をテーマにした、仕事・学習用のノートアプリです。Javaの標準機能だけで動くため、追加ライブラリやデータベースのインストールは必要ありません。
+「白樺の森から始まる、私の一日。」をテーマにした、仕事・学習用のノートアプリです。保存にはXerialのSQLite JDBCを使います。Spring Boot、Maven、Gradleは使わず、`javac` と `java` で動かします。SQLiteサーバーを別途インストールする必要はありません。
 
 ## 必要なもの
 
 - JDK 11以上（Javaの開発キット）
 - Webブラウザ
+- `lib/sqlite-jdbc-3.54.1.0.jar`（公式配布JARを同梱。バージョンとSHA-256は `lib/README.txt`）
 
 Javaのバージョンは、ターミナルまたはコマンドプロンプトで `java -version` と `javac -version` を実行して確認できます。両方のコマンドが使える状態にしてください。
 
@@ -20,10 +21,10 @@ macOS / Linux のターミナル:
 sh run.sh
 ```
 
-Windows のコマンドプロンプト:
+Windows のPowerShell:
 
 ```bat
-run.bat
+.\run.bat
 ```
 
 初回起動時はJavaのソースをコンパイルし、その後サーバーが起動します。起動したらブラウザで [http://localhost:8091](http://localhost:8091) を開いてください。終了するときは、起動したターミナルで `Ctrl+C` を押します。
@@ -51,9 +52,11 @@ run.bat 8092
 
 ## 保存先と別のパソコンでの利用
 
-ページとノートは、このフォルダ内の `data/notebook.tsv` に保存されます。アプリを再起動しても内容は残ります。`data` フォルダをバックアップすると、作成した内容を別のパソコンへ移せます。
+ページとノートは、このフォルダ内の `data/notebook.db` に保存されます。既存の `data/notebook.tsv` がある場合は、初回起動時にバックアップしてSQLiteへ移行します。元のTSVは変更・削除しません。
 
-アプリのソースと起動スクリプトは、絶対パスに依存しません。学校と自宅で同じ内容を使う場合は、このプロジェクトと `data/notebook.tsv` の両方を、USBメモリやご自身のファイル同期方法で共有してください。現在はオンライン同期やSQLite接続は行いません。
+学校と自宅で同じ内容を使う場合は、アプリを終了してから、`lib/` を含むプロジェクトと `data/` 全体をUSBなどでコピーしてください。学校のMacでも同じJARを使え、実行時のダウンロードは不要です。DBだけを使用中にコピーしたり、`-journal`、`-wal`、`-shm` ファイルを手動で削除したりしないでください。オンライン同期には対応していません。
+
+移行後の更新はDBにだけ保存されます。残した古いTSVには反映されません。移行後の内容を保護するバックアップは、終了後の `data/` 全体で取ります。
 
 ## フォルダ構成
 
@@ -62,11 +65,13 @@ my-object-note/
 ├── README.md
 ├── run.sh                       # macOS / Linux 用起動スクリプト
 ├── run.bat                      # Windows 用起動スクリプト
+├── test.bat / test.sh            # テスト用データで動作確認
+├── lib/                         # 公式JAR、ライセンス、チェックサム
 ├── src/
 │   └── main/
 │       ├── java/myobjectnote/
 │       │   ├── Main.java        # 起動と設定
-│       │   ├── data/            # 保存先の窓口とファイル保存
+│       │   ├── data/            # 保存先の窓口、SQL、TSV移行
 │       │   ├── model/           # Page / Note のデータ
 │       │   ├── service/         # ページ・ノートの処理
 │       │   └── web/             # HTTPサーバーとJSON出力
@@ -76,7 +81,191 @@ my-object-note/
 │           ├── app.js           # 画面の操作
 │           └── images/          # 差し替え用画像
 ├── build/                       # 起動時に作られるコンパイル結果
-└── data/notebook.tsv            # 起動時に作られる保存データ
+└── data/                        # 個人データ。すべてGit対象外
+    ├── notebook.db             # SQLite保存データ
+    ├── notebook.tsv            # 移行元。削除せず保持
+    ├── migration.lock          # 二重移行を防ぐロック用ファイル
+    └── backups/                # 移行前TSVのコピー
 ```
 
-保存処理は `NotebookRepository` で画面やノート処理と分離しています。次の工程でSQLiteを追加する場合は、データ層にSQLite用のリポジトリを用意して切り替えられる構成です。
+## SQLiteの接続とクラスの役割
+
+```text
+現在の画面 → NotebookServer → NotebookService → NotebookRepository
+                                                 └─ SqliteNotebookRepository
+                                                       └─ data/notebook.db
+移行時だけ：NotebookMigrator → FileNotebookRepository → 既存TSVのバックアップ
+```
+
+`Main` が移行処理で確認した保存先を `NotebookService` に渡します。`NotebookRepository` の `load()` / `save()` は変更していません。`Page`、`Note`、画面のHTML・CSS・JavaScript、HTTP API、授業用Todoアプリも変更していません。ブロック・添付機能は今回追加していません。
+
+接続は次の仕組みです。
+
+1. `lib/` のJARをクラスパス（Javaがライブラリを探す場所）に追加します。
+2. JDBCがJAR内のドライバーを自動検出します。
+3. `DriverManager.getConnection("jdbc:sqlite:" + DBの絶対パス, 設定)` で接続します。
+4. XerialがOSとCPUに合うネイティブライブラリをOSの一時フォルダへ取り出します。
+5. 処理が終わったら接続を閉じます。接続し直すときに、存在しないDBを自動生成しない設定です。
+
+Windows x64、Intel Mac、Apple Silicon Mac向けのライブラリが通常版JARに入っています。この版ではSLF4JがなくてもJava標準のログ機能が使われるため、追加のSLF4J用JARは必要ありません。
+
+公式配布元：https://github.com/xerial/sqlite-jdbc/releases/tag/3.54.1.0
+
+追加・変更した主なファイルは次のとおりです。
+
+| ファイル | 変更と役割 |
+|---|---|
+| `data/SqliteNotebookRepository.java` | 追加。SQLのCRUD、トランザクション、更新番号の照合 |
+| `data/DatabaseSchema.java` | 追加。テーブル作成、DBの識別・バージョン・整合性検査 |
+| `data/NotebookMigrator.java` | 追加。バックアップ、一時DBへの移行、全項目照合 |
+| `data/NotebookValidation.java` | 追加。ID重複・親子関係の検査、データ比較 |
+| `Main.java` | 変更。起動時に移行処理を呼びSQLite保存先を選択 |
+| `run.bat` / `run.sh` | 変更。JARをクラスパスに追加、Java 11互換でコンパイル |
+| `test.bat` / `test.sh` | 追加。実データに触れずテストを一括実行 |
+| `.gitignore` | 変更。採用した配布用JARだけを除外の例外に指定 |
+| `lib/` | 追加。公式JAR、2種類のライセンス文書、公式チェックサム、入手元の説明 |
+| `src/test/java/myobjectnote/data/` | 追加。保存・移行・HTTPのテストと共通処理 |
+| `README.md` | 更新。起動、接続、SQL、移行、保護、テストの説明 |
+
+表の `Main.java` と `data/` のJavaファイルは `src/main/java/myobjectnote/` 内です。
+
+## テーブル構造
+
+TEXTは文字列、INTEGERは整数です。主キーは行を識別するID、外部キーは他の行への参照です。現在のIDを引き継ぎます。
+
+| 表 | 列 | 意味・条件 |
+|---|---|---|
+| `pages` | `id TEXT` | 主キー、必須 |
+| | `name TEXT` | ページ名、必須 |
+| | `parent_id TEXT` | 親の `pages.id`。最上位はNULL |
+| | `list_order INTEGER` | 0以上の並び順、必須 |
+| `notes` | `id TEXT` | 主キー、必須 |
+| | `page_id TEXT` | 所属先の `pages.id`、必須 |
+| | `title TEXT` | タイトル、必須 |
+| | `body TEXT` | 本文、必須 |
+| | `memo TEXT` | メモ、必須 |
+| | `reflection TEXT` | 感想・ふりかえり、必須 |
+| | `updated_at INTEGER` | 現在と同じミリ秒の更新日時、必須 |
+| | `list_order INTEGER` | 同時刻のノートの順序も保持、必須 |
+| `app_meta` | `key TEXT` | 設定名、主キー、必須 |
+| | `value TEXT` | 設定値、必須 |
+
+`app_meta` には初期化済みかを示す `initialized`、多重起動時の上書きを防ぐ `revision`、TSV移行時の `migration_source_sha256` と `migration_completed_at` を保存します。構造のバージョンは `PRAGMA user_version=1`、アプリの識別には `application_id` を使います。
+
+```text
+親ページ 1 ── 複数の子ページ
+ページ   1 ── 複数のノート
+```
+
+外部キーは接続ごとに有効化します。ページ削除時は `ON DELETE CASCADE` により子ページとノートも削除します。移行元の並び順を保てるよう、親が後に出てくる場合の参照検査はトランザクションの確定時まで待ちます。親子の循環はJava側で拒否します。`pages.parent_id` と `notes.page_id` に検索用インデックスを作成します。
+
+## SQLで行うCRUD
+
+| 操作 | SQL | 実装 |
+|---|---|---|
+| 作成 Create | `INSERT` | 新しいIDのページ・ノートを登録 |
+| 取得 Read | `SELECT ... ORDER BY list_order, id` | 元の順序で読み込み |
+| 更新 Update | `UPDATE ... WHERE id=?` | 変更された行だけ更新 |
+| 削除 Delete | `DELETE ... WHERE id=?` | 保存案から消えたIDだけ削除 |
+
+`SqliteNotebookRepository.writeChanges()` にSQLがあります。例えばページ名の更新は `UPDATE pages SET name=?,parent_id=?,list_order=? WHERE id=?` です。`PreparedStatement` の `?` に値を渡し、引用符を含む文章も安全に保存します。全件削除して登録し直す方式や、削除を伴う `INSERT OR REPLACE` は使いません。
+
+## 移行と保存失敗時の保護
+
+初回移行は次の順序です。
+
+1. `migration.lock` をロックして二重移行を防ぎます。
+2. DBがあれば構造・管理情報・整合性を検査し、そのDBを使います。TSVを再取り込みしません。
+3. DBがなくTSVがある場合、内容を `data/backups/` にコピーし、バイト単位で照合します。
+4. バックアップを読み、ID重複、親子の循環、存在しない所属先などを検査します。
+5. 新しい一時DBでテーブル作成と登録を1つのトランザクションにまとめます。
+6. 全項目・ID・日時・並び順を照合し、`integrity_check` と `foreign_key_check` を確認します。
+7. 一時DBを閉じて開き直し、再照合します。元TSVが途中で変化していないことも確認します。
+8. 既存ファイルを置き換えない方法で `notebook.db` として採用し、さらに再読み込みで照合します。
+
+DBもTSVもなければ、従来と同じ見本データを作成します。空のTSVや、利用者が全件削除したDBでは見本を復活させません。壊れたDBや未知のバージョンのDBは、初期化せずエラーで停止します。失敗時の一時DBは診断用に残す場合がありますが、Gitには入りません。
+
+通常保存は「メモリのコピーで変更案を作成 → SQLをまとめて実行 → 確定成功後だけメモリへ反映」です。途中で失敗すればSQLを `ROLLBACK` し、メモリも変更前を維持します。更新番号が読み込み時と異なる場合も保存を中止し、別のアプリによる更新を上書きしません。この場合はアプリを再起動して読み直してください。
+
+書き込み開始時に `BEGIN IMMEDIATE` 相当のロックを取り、待ち時間は1500ミリ秒です。復旧用記録は `journal_mode=DELETE`、同期は `synchronous=FULL` とします。今回のXerial版は `commit()` の後に次のトランザクションも開始するため、1処理1接続の実装では `setAutoCommit(true)` で現在のトランザクションだけを確定します。確定失敗時はSQLの `ROLLBACK` を実行します。
+
+サーバーを起動せず、移行と検査だけを行うこともできます。旧アプリを終了してから実行してください。通常は起動スクリプトが自動で移行します。
+
+```bat
+rem Windows（コンパイル後）
+java -cp "build;lib/*" myobjectnote.data.NotebookMigrator data
+```
+
+```sh
+# Mac（コンパイル後）
+java -cp 'build:lib/*' myobjectnote.data.NotebookMigrator data
+```
+
+## コンパイルと実行の中身
+
+起動スクリプトはソースの一覧を `build/sources.list` に作り、Java 11互換でコンパイルします。
+
+```bat
+rem Windows
+javac --release 11 --add-modules jdk.httpserver -encoding UTF-8 -cp "lib/*" -d build @build/sources.list
+java --add-modules jdk.httpserver -cp "build;lib/*" myobjectnote.Main 8091
+```
+
+```sh
+# Mac
+javac --release 11 --add-modules jdk.httpserver -encoding UTF-8 -cp 'lib/*' -d build @build/sources.list
+java --add-modules jdk.httpserver -cp 'build:lib/*' myobjectnote.Main 8091
+```
+
+WindowsとMacではクラスパスの区切りが `;` と `:` で異なります。スクリプトが切り替えを担当します。学校へ持ち運ぶ前にJARが `lib/` にあることを確認してください。
+
+## Gitに入れるもの・入れないもの
+
+`.gitignore` では `data/` 全体、DBとその補助ファイル、バックアップ、生成クラスを除外します。`*.jar` の除外から外すのは `/lib/sqlite-jdbc-3.54.1.0.jar` だけです。他のJARは自動では管理対象にしません。
+
+```sh
+git check-ignore -v data/notebook.db data/notebook.tsv data/backups/example.tsv
+git ls-files -- data '*.db' '*.tsv'
+```
+
+下のコマンドで個人データが表示されないことを確認できます。Gitから取得しただけでは自分のノートは付いてきません。個人データは終了後に別途コピーします。
+
+## テスト方法
+
+```bat
+rem Windows PowerShell
+.\test.bat
+```
+
+```sh
+# Mac
+sh test.sh
+```
+
+テストはOSの一時フォルダに架空データを作り、終了後に削除します。実際の `data/` は操作しません。HTTPテストも空白を含む別フォルダにソースとJARをコピーし、その中で実際の起動スクリプトを実行します。
+
+| テストファイル | 確認内容 |
+|---|---|
+| `SaveFailureTest.java` | 既存のTSV保存の正常時・失敗時の回帰確認 |
+| `data/NotebookMigrationTest.java` | バックアップ、全項目照合、再取り込み防止、不正データ・未知のDBの保護 |
+| `data/SqliteNotebookRepositoryTest.java` | CRUD、途中エラー、開始時と確定時のロック、読み取り専用、再試行、再起動、初期化失敗、多重起動 |
+| `data/NotebookHttpTest.java` | 起動スクリプト、HTTP経由のCRUDと保存失敗、再起動、静的ファイルの一致 |
+| `data/TestSupport.java` | テスト用データと一時フォルダの管理 |
+
+読み取り専用ファイルによる失敗試験はWindows専用です。他OSでは同じ属性でも書き換えが可能な場合があるため、それ以外のロック・SQLエラー試験を使います。
+
+## 実装時に確認した結果
+
+環境はWindows x64（OSバージョン10.0.26300、Intel64 Family 6 Model 142）、Java / javacはTemurin 21.0.13.1です。公式配布JARのSHA-256は公式チェックサムと一致しました。
+
+| 項目 | 結果 |
+|---|---|
+| Java 11互換での全ソースのコンパイル | 成功（`--release 11`） |
+| 既存TSV保存の回帰テスト | 14ケース成功 |
+| TSV移行・不正データ・移行途中のSQL失敗 | 15ケース成功 |
+| SQLiteのCRUD・各種失敗・再保存・再起動 | 30ケース成功 |
+| 実際のWindows起動スクリプト・HTTP・静的ファイル・再起動 | 1ケース成功 |
+| DB・TSV・バックアップのGit除外 | 確認済み |
+| 画面用ソースと授業用Todoアプリ | 変更なしを差分で確認 |
+
+Mac用のクラスパス、起動スクリプト、Intel / Apple Silicon向けのJAR内容は確認しましたが、Mac実機での実行は未確認です。Java 11の実行環境での起動、ブラウザでの見た目の目視、実際のディスク満杯・停電・プロセス強制終了からの復旧、USBでの実機間移動も未確認です。SQLエラーと実際のファイルロックによる失敗試験で代替できる範囲だけを確認しています。
