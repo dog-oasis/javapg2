@@ -49,6 +49,9 @@ public final class NotebookServer {
                 send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
                 return;
             }
+            if (path.equals("/api/trash") && method.equals("GET")) {
+                send(exchange, 200, "application/json; charset=UTF-8", trashJson(service, attachments)); return;
+            }
             if (!method.equals("POST")) {
                 sendError(exchange, 405, "この操作は利用できません。");
                 return;
@@ -79,7 +82,7 @@ public final class NotebookServer {
                     send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
                     return;
                 case "/api/pages/delete":
-                    service.deletePage(form.get("id"));
+                    service.deletePageWithDrafts(form.get("id"), pageDraftsForTrash(service, form, attachments));
                     send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
                     return;
                 case "/api/notes": {
@@ -90,7 +93,7 @@ public final class NotebookServer {
                     return;
                 }
                 case "/api/notes/update": {
-                    Note note = service.updateNote(form.get("id"), form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), readBlocks(form, attachments));
+                    Note note = service.updateNote(form.get("id"), form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), readBlocks(form, attachments), readDeletedBlocks(form, attachments));
                     send(exchange, 200, "application/json; charset=UTF-8", noteJson(note));
                     return;
                 }
@@ -99,9 +102,20 @@ public final class NotebookServer {
                     send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
                     return;
                 case "/api/notes/delete":
-                    service.deleteNote(form.get("id"));
+                    service.deleteNote(form.get("id"), draftForTrash(service, form, attachments, form.get("id")));
                     send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
                     return;
+                case "/api/trash/restore":
+                    service.restoreTrash(form.get("id"), blankToNull(form.get("destination")));
+                    send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service)); return;
+                case "/api/trash/delete":
+                    if (!"permanent".equals(form.get("confirm"))) throw new IllegalArgumentException("完全に削除する前に確認してください。");
+                    service.permanentlyDelete(form.get("id"));
+                    send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}"); return;
+                case "/api/trash/empty":
+                    if (!"empty".equals(form.get("confirm"))) throw new IllegalArgumentException("ゴミ箱を空にする前に確認してください。");
+                    service.emptyTrash();
+                    send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}"); return;
                 default:
                     sendError(exchange, 404, "APIが見つかりません。");
             }
@@ -114,6 +128,103 @@ public final class NotebookServer {
         } catch (Exception exception) {
             sendError(exchange, 500, "処理に失敗しました。");
         }
+    }
+
+    private static Note draftForTrash(NotebookService service, Map<String, String> form, AttachmentStore attachments, String id) throws IOException {
+        if (id == null || !form.containsKey("title")) return null;
+        Note original = service.getNotesInListOrder().stream().filter(note -> note.getId().equals(id)).findFirst()
+                .orElseThrow(() -> new NotebookService.NotFoundException("編集中のノートが見つかりません。"));
+        var blocks = readBlocks(form, attachments);
+        return new Note(id, original.getPageId(), form.get("title"), form.getOrDefault("body", original.getBody()), form.getOrDefault("memo", original.getMemo()),
+                form.getOrDefault("reflection", original.getReflection()), original.getUpdatedAt(), blocks == null ? original.getBlocks() : blocks, blocks != null || original.hasBlocks());
+    }
+
+    private static java.util.List<Note> pageDraftsForTrash(NotebookService service, Map<String, String> form, AttachmentStore attachments) throws IOException {
+        var result = new java.util.ArrayList<Note>();
+        if (!form.containsKey("draftCount")) {
+            Note edited = draftForTrash(service, form, attachments, form.get("editingNoteId"));
+            if (edited != null) result.add(edited); return result;
+        }
+        int count;
+        try { count = Integer.parseInt(form.get("draftCount")); }
+        catch (NumberFormatException exception) { throw new IllegalArgumentException("下書きの件数が不正です。"); }
+        if (count < 0 || count > 1000) throw new IllegalArgumentException("下書きが多すぎます。先にノートを保存してください。");
+        for (int i = 0; i < count; i++) {
+            String prefix = "draft." + i + "."; var fields = new HashMap<String, String>();
+            for (var field : form.entrySet()) if (field.getKey().startsWith(prefix)) fields.put(field.getKey().substring(prefix.length()), field.getValue());
+            Note note = draftForTrash(service, fields, attachments, fields.get("id"));
+            if (note == null) throw new IllegalArgumentException("下書きの内容がありません。");
+            result.add(note);
+        }
+        return result;
+    }
+
+    private static java.util.List<NoteBlock> readDeletedBlocks(Map<String, String> form, AttachmentStore attachments) throws IOException {
+        if (!form.containsKey("deletedBlockCount")) return java.util.List.of();
+        Map<String, String> deleted = new HashMap<>(); deleted.put("blockCount", form.get("deletedBlockCount"));
+        form.forEach((key, value) -> { if (key.startsWith("deletedBlock.")) deleted.put("block." + key.substring("deletedBlock.".length()), value); });
+        return readBlocks(deleted, attachments);
+    }
+
+    private static String trashJson(NotebookService service, AttachmentStore attachments) throws IOException {
+        var json = new StringBuilder("{\"entries\":[");
+        var seen = new java.util.HashSet<String>(); long totalBytes = 0;
+        var pages = service.getPages();
+        var trash = service.getTrash();
+        for (var entry : trash) {
+            if (json.charAt(json.length() - 1) != '[') json.append(',');
+            long bytes = myobjectnote.data.TrashCodec.encode(entry).length;
+            var files = new java.util.ArrayList<String>();
+            totalBytes += bytes;
+            for (String id : myobjectnote.data.SqliteNotebookRepository.attachmentIds(java.util.List.of(entry))) {
+                var attachment = attachments.find(id);
+                if (attachment != null) {
+                    bytes += attachment.size; if (seen.add(id)) totalBytes += attachment.size;
+                    files.add("{\"id\":" + Json.quote(id) + ",\"name\":" + Json.quote(attachment.name)
+                            + ",\"mediaType\":" + Json.quote(attachment.mediaType) + ",\"size\":" + attachment.size + "}");
+                }
+            }
+            boolean originalExists = entry.getOriginalParentId() == null ? entry.getType().equals("page")
+                    : pages.stream().anyMatch(page -> page.getId().equals(entry.getOriginalParentId()));
+            if (entry.getType().equals("block")) originalExists = service.getNotes().stream().anyMatch(note -> note.getId().equals(entry.getOriginalParentId()));
+            long elapsed = Math.max(0, System.currentTimeMillis() - entry.getDeletedAt());
+            long days = Math.max(0, (myobjectnote.model.TrashEntry.RETENTION_MILLIS - elapsed + 86_400_000 - 1) / 86_400_000);
+            json.append("{\"id\":").append(Json.quote(entry.getId())).append(",\"type\":").append(Json.quote(entry.getType())).append(",\"kindLabel\":").append(Json.quote(entry.getKindLabel()))
+                    .append(",\"originalParentId\":").append(Json.quote(entry.getOriginalParentId())).append(",\"rootId\":").append(Json.quote(entry.getRootId())).append(",\"name\":").append(Json.quote(entry.getName()))
+                    .append(",\"deletedAt\":").append(entry.getDeletedAt()).append(",\"remainingDays\":").append(days)
+                    .append(",\"canRestoreOriginal\":").append(originalExists).append(",\"pageCount\":").append(entry.getPages().size())
+                    .append(",\"noteCount\":").append(entry.getType().equals("block") ? 0 : entry.getNotes().size()).append(",\"bytes\":").append(bytes)
+                    .append(",\"noteIds\":[").append(entry.getType().equals("block") ? "" : entry.getNotes().stream().map(note -> Json.quote(note.getId())).collect(java.util.stream.Collectors.joining(",")))
+                    .append("],\"pageIds\":[").append(entry.getPages().stream().map(page -> Json.quote(page.getId())).collect(java.util.stream.Collectors.joining(",")))
+                    .append("],\"location\":").append(Json.quote(trashLocation(entry, pages, trash)))
+                    .append(",\"pages\":[").append(entry.getPages().stream().map(NotebookServer::pageJson).collect(java.util.stream.Collectors.joining(",")))
+                    .append("],\"notes\":[").append(entry.getNotes().stream().map(NotebookServer::noteJson).collect(java.util.stream.Collectors.joining(",")))
+                    .append("],\"attachments\":[").append(String.join(",", files)).append("]}");
+        }
+        return json.append("],\"bytes\":").append(totalBytes).append(",\"notice\":").append(Json.quote(service.getStartupNotice())).append('}').toString();
+    }
+
+    /** Read existing ownership information only; missing ancestors are identified rather than guessed. */
+    private static String trashLocation(myobjectnote.model.TrashEntry entry, java.util.List<Page> activePages,
+                                        java.util.List<myobjectnote.model.TrashEntry> trash) {
+        var known = new HashMap<String, Page>();
+        for (Page page : activePages) known.put(page.getId(), page);
+        for (var deleted : trash) for (Page page : deleted.getPages()) known.putIfAbsent(page.getId(), page);
+        for (Page page : entry.getPages()) known.put(page.getId(), page);
+        var names = new java.util.ArrayList<String>();
+        String pageId;
+        if (entry.getType().equals("page")) pageId = entry.getRootId();
+        else {
+            Note original = entry.getNotes().get(0);
+            names.add(original.getTitle()); pageId = original.getPageId();
+        }
+        var visited = new java.util.HashSet<String>();
+        while (pageId != null && visited.add(pageId)) {
+            Page page = known.get(pageId);
+            if (page == null) { names.add(0, "元のページ（完全削除済み）"); break; }
+            names.add(0, page.getName()); pageId = page.getParentId();
+        }
+        return String.join(" ＞ ", names);
     }
 
     private static void handleStatic(HttpExchange exchange) throws IOException {
@@ -211,7 +322,7 @@ public final class NotebookServer {
             json.append(noteJson(note));
             first = false;
         }
-        return json.append("]}").toString();
+        return json.append("],\"notice\":").append(Json.quote(service.getStartupNotice())).append('}').toString();
     }
 
     private static String pageJson(Page page) {

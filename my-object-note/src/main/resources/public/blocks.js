@@ -4,6 +4,7 @@ let editorKey = null;
 let editorBaseline = "";
 let activeImageUploads = 0;
 let draggedBlockId = null;
+let deletedBlocks = [];
 const blockDrafts = new Map();
 const blockElement = (selector) => document.querySelector(selector);
 const draftKey = () => state.activeNoteId === "draft" ? `draft:${state.activePageId}` : state.activeNoteId;
@@ -23,13 +24,13 @@ function rememberBlockDraft() {
   syncBlockInputs();
   const draft = { title: blockElement("#note-title").value, blocks: structuredClone(editorBlocks) };
   if (JSON.stringify(draft) === editorBaseline) blockDrafts.delete(editorKey);
-  else blockDrafts.set(editorKey, { ...draft, baseline: editorBaseline });
+  else blockDrafts.set(editorKey, { ...draft, baseline: editorBaseline, deletedBlocks: structuredClone(deletedBlocks) });
   const note = state.notes.find((entry) => entry.id === editorKey);
   blockElement("#editing-status").textContent = blockDrafts.has(editorKey) ? "未保存の変更があります" : note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
 }
 
 function closeBlockEditor() { rememberBlockDraft(); editorKey = null; }
-function acceptBlockSave() { blockDrafts.delete(editorKey); editorKey = null; }
+function acceptBlockSave() { blockDrafts.delete(editorKey); editorKey = null; deletedBlocks = []; updateBlockUndo(); }
 
 function showBlockEditor(note) {
   rememberBlockDraft();
@@ -42,6 +43,8 @@ function showBlockEditor(note) {
   const draft = blockDrafts.get(editorKey);
   editorBaseline = draft?.baseline || JSON.stringify({ title: note?.title || "", blocks: defaults });
   editorBlocks = draft ? structuredClone(draft.blocks) : defaults;
+  deletedBlocks = structuredClone(draft?.deletedBlocks || []);
+  blockElement("#block-undo-status").textContent = "";
   blockElement("#note-title").value = draft ? draft.title : note?.title || "";
   blockElement("#block-error").classList.add("hidden");
   renderBlocks();
@@ -53,6 +56,16 @@ function blockValues() {
   editorBlocks.forEach((block, index) => {
     for (const key of ["id", "type", "heading", "content", "attachmentId"]) values[`block.${index}.${key}`] = block[key] || "";
   });
+  Object.assign(values, deletedBlockValues(deletedBlocks));
+  return values;
+}
+
+function deletedBlockValues(deletions) {
+  const blocks = [...new Map(deletions.map(({ block }) => [block.id, block])).values()];
+  const values = { deletedBlockCount: blocks.length };
+  blocks.forEach((block, index) => {
+    for (const key of ["id", "type", "heading", "content", "attachmentId"]) values[`deletedBlock.${index}.${key}`] = block[key] || "";
+  });
   return values;
 }
 
@@ -61,12 +74,20 @@ function blockError(message) {
   error.textContent = message; error.classList.remove("hidden");
 }
 
+// Use the body as an anchor without moving any existing row, even in old layouts
+// that already have custom items below memo/reflection. Missing anchors are allowed.
+function newBlockPosition() {
+  const start = editorBlocks.findIndex(block => block.id === "legacy-body") + 1;
+  const position = editorBlocks.findIndex((block, index) => index >= start && ["legacy-memo", "legacy-reflection"].includes(block.id));
+  return position < 0 ? editorBlocks.length : position;
+}
+
 function addBlock(type, extra = {}) {
   if (noteSaving) return;
   syncBlockInputs();
   if (editorBlocks.length >= 200) { blockError("項目は200個まで追加できます。"); return; }
   const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "URL"}[type], content: "", attachmentId: null, ...extra };
-  editorBlocks.push(block); renderBlocks(); rememberBlockDraft();
+  editorBlocks.splice(newBlockPosition(), 0, block); renderBlocks(); rememberBlockDraft();
   return block;
 }
 
@@ -81,8 +102,13 @@ function moveBlock(id, targetId, after) {
 }
 
 function renderBlocks() {
-  const list = blockElement("#block-list"); list.replaceChildren();
+  updateBlockUndo();
+  const list = blockElement("#block-list");
+  const addActions = blockElement("#block-add-actions");
+  const additionPosition = newBlockPosition();
+  list.replaceChildren();
   for (const [index, block] of editorBlocks.entries()) {
+    if (index === additionPosition) list.append(addActions);
     const row = document.createElement("section"); row.className = "note-block"; row.dataset.blockId = block.id;
     const toolbar = document.createElement("div"); toolbar.className = "block-toolbar";
     const handle = document.createElement("span"); handle.className = "block-drag-handle"; handle.textContent = "⠿"; handle.draggable = true; handle.title = "ドラッグして並び替え";
@@ -98,9 +124,11 @@ function renderBlocks() {
     for (const [label, title, action, disabled] of [
       ["↑", "項目を上へ", () => moveBlock(block.id, editorBlocks[index - 1]?.id, false), index === 0],
       ["↓", "項目を下へ", () => moveBlock(block.id, editorBlocks[index + 1]?.id, true), index === editorBlocks.length - 1],
-      ["×", "項目を削除", () => {
-        if (!window.confirm(`「${heading.value || "この項目"}」を削除しますか？ 保存するまでは元の保存内容が残ります。`)) return;
-        syncBlockInputs(); editorBlocks = editorBlocks.filter((item) => item.id !== block.id); renderBlocks(); rememberBlockDraft();
+      ["削除", "削除", () => {
+        if (!window.confirm(`「${heading.value || "この項目"}」を削除しますか？ 保存するとゴミ箱へ移動し、30日間は復元できます。保存前なら削除を取り消せます。`)) return;
+        syncBlockInputs(); deletedBlocks.push({ block: structuredClone(block), index: editorBlocks.findIndex((item) => item.id === block.id) });
+        editorBlocks = editorBlocks.filter((item) => item.id !== block.id); renderBlocks(); rememberBlockDraft();
+        blockElement("#block-undo-status").textContent = "保存するとゴミ箱へ移動します。保存前なら「項目の削除を元に戻す」で戻せます。";
       }, false]
     ]) {
       const button = document.createElement("button"); button.type = "button"; button.className = "block-action"; button.textContent = label;
@@ -149,6 +177,20 @@ function renderBlocks() {
     });
     list.append(row);
   }
+  if (additionPosition === editorBlocks.length) list.append(addActions);
+}
+
+function updateBlockUndo() {
+  blockElement("#undo-block-delete").disabled = !deletedBlocks.length || (typeof noteSaving !== "undefined" && noteSaving);
+}
+
+function undoBlockDelete() {
+  if (noteSaving || !deletedBlocks.length) return;
+  if (editorBlocks.length >= 200) { blockError("項目が200個あるため、先に不要な項目を減らしてください。"); return; }
+  syncBlockInputs();
+  const removed = deletedBlocks.pop(); editorBlocks.splice(Math.min(removed.index, editorBlocks.length), 0, removed.block);
+  renderBlocks(); rememberBlockDraft();
+  blockElement("#block-undo-status").textContent = "削除した項目を元に戻しました。";
 }
 
 function clearBlockHints() {
@@ -183,12 +225,13 @@ async function uploadImages(files) {
 }
 
 function editorBusy() {
-  if (!noteSaving && !activeImageUploads) return false;
+  if (!noteSaving && !activeImageUploads && !(typeof trashSaving !== "undefined" && trashSaving)) return false;
   showToast("保存・画像の追加が終わるまでお待ちください。"); return true;
 }
 
 window.addEventListener("DOMContentLoaded", () => {
   const form = blockElement("#note-form");
+  blockElement("#undo-block-delete").addEventListener("click", undoBlockDelete);
   form.addEventListener("input", rememberBlockDraft);
   blockElement("#add-text-block").addEventListener("click", () => addBlock("text"));
   blockElement("#add-url-block").addEventListener("click", () => addBlock("url"));

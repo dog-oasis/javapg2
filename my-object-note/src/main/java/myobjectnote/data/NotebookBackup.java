@@ -13,6 +13,14 @@ public final class NotebookBackup {
     private NotebookBackup() {}
 
     public static Path create(Path directory) throws IOException {
+        return create(directory, 4);
+    }
+
+    static Path beforeBlockTrashUpgrade(Path directory) throws IOException { return create(directory, 3); }
+
+    static Path beforeTrashUpgrade(Path directory) throws IOException { return create(directory, 2); }
+
+    private static Path create(Path directory, int version) throws IOException {
         Path source = directory.toAbsolutePath();
         Path database = source.resolve("notebook.db");
         if (!Files.isRegularFile(database)) throw new IOException("バックアップするDBがありません。");
@@ -25,7 +33,7 @@ public final class NotebookBackup {
         config.setBusyTimeout(1500);
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties());
              var sql = connection.createStatement()) {
-            DatabaseSchema.check(connection);
+            DatabaseSchema.check(connection, version);
             DatabaseSchema.checkIntegrity(connection);
             sql.execute("VACUUM INTO '" + copy.toString().replace("'", "''") + "'");
         } catch (SQLException exception) { throw new IOException("DBをバックアップできませんでした。元データは変更していません。", exception); }
@@ -43,8 +51,13 @@ public final class NotebookBackup {
             }
         } catch (SQLException exception) { throw new IOException("画像のバックアップに失敗しました。元データは変更していません。", exception); }
         // 完了印は全画像・DBの再読み込みを検証してから作る。失敗したフォルダには作らない。
-        new SqliteNotebookRepository(copy).load();
-        Files.writeString(staging.resolve("COMPLETE.txt"), "My Object Note backup: notebook.db + attachments/\n");
+        if (version == 4) new SqliteNotebookRepository(copy).load();
+        else try (var connection = DriverManager.getConnection("jdbc:sqlite:" + copy, config.toProperties())) {
+            DatabaseSchema.check(connection, version); DatabaseSchema.checkIntegrity(connection);
+            NotebookValidation.validate(SqliteNotebookRepository.read(connection, version >= 3));
+        } catch (SQLException exception) { throw new IOException("バックアップの照合に失敗しました。", exception); }
+        Files.writeString(staging.resolve("COMPLETE.txt"), "My Object Note backup: notebook.db + attachments/\n"
+                + "schema_version=" + version + "\ncreated_at=" + java.time.Instant.now() + "\npurpose=" + (version == 2 ? "before-trash-upgrade" : version == 3 ? "before-block-trash-upgrade" : "manual") + "\n");
         Path completed = backups.resolve("complete-" + UUID.randomUUID());
         Files.move(staging, completed, StandardCopyOption.ATOMIC_MOVE);
         return completed;

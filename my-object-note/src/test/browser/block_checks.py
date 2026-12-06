@@ -18,7 +18,7 @@ def check_blocks(client, folder, database, url, drag):
     # 選択を切り替えても、未保存の文章・見出し・並び順を復元する。
     client.js("selectNote(notesForPage('deep').find(n=>n.id!=='note').id);selectNote('note')")
     assert client.js("$('#note-body').value") == '文章を保護 🐦'
-    client.js("$('#add-text-block').click(); document.querySelector('[data-block-id=\"'+editorBlocks.at(-1).id+'\"] .block-content').value='追加した文章'; $('#add-url-block').click(); document.querySelector('[data-block-id=\"'+editorBlocks.at(-1).id+'\"] .block-content').value='https://example.com/path'; rememberBlockDraft(); renderBlocks()")
+    client.js("$('#add-text-block').click(); document.querySelector('[data-block-id=\"'+editorBlocks[newBlockPosition()-1].id+'\"] .block-content').value='追加した文章'; $('#add-url-block').click(); document.querySelector('[data-block-id=\"'+editorBlocks[newBlockPosition()-1].id+'\"] .block-content').value='https://example.com/path'; rememberBlockDraft(); renderBlocks()")
     assert client.js("document.querySelector('.note-block a').href") == 'https://example.com/path'
     screenshot = client.call('Page.captureScreenshot', {'format': 'png'})['data']
     image_path = folder / 'test screenshot.png'

@@ -162,7 +162,7 @@ public final class SqliteNotebookRepositoryTest {
                 try (ResultSet rows = sql.executeQuery("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")) {
                     List<String> tables = new ArrayList<>();
                     while (rows.next()) tables.add(rows.getString(1));
-                    check(tables.equals(Arrays.asList("app_meta", "attachments", "note_blocks", "notes", "pages")), "unexpected tables");
+                    check(tables.equals(Arrays.asList("app_meta", "attachments", "note_blocks", "notes", "pages", "trash_attachment_refs", "trash_entries")), "unexpected tables");
                 }
                 try (ResultSet rows = sql.executeQuery("PRAGMA journal_mode")) {
                     check(rows.next() && rows.getString(1).equals("delete"), "journal mode is not DELETE");

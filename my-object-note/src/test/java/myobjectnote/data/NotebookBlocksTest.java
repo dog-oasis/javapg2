@@ -18,6 +18,7 @@ public final class NotebookBlocksTest {
     public static void main(String[] args) throws Exception {
         test("v1 upgrade / backup / old content and order / no repeated migration", folder -> {
             var repository = NotebookMigrator.open(folder); repository.save(seed());
+            sql(folder, "DROP TABLE trash_attachment_refs"); sql(folder, "DROP TABLE trash_entries");
             sql(folder, "DROP TABLE note_blocks"); sql(folder, "DROP TABLE attachments");
             sql(folder, "ALTER TABLE notes DROP COLUMN blocks_initialized"); sql(folder, "PRAGMA user_version=1");
             NotebookValidation.requireSame(seed(), NotebookMigrator.open(folder).load());
@@ -29,10 +30,11 @@ public final class NotebookBlocksTest {
                 }
             }
             NotebookMigrator.open(folder);
-            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 1, "migration repeated"); }
+            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 3, "migration repeated"); }
         });
         test("v1 backup failure preserves original DB", folder -> {
             var repository = NotebookMigrator.open(folder); repository.save(seed());
+            sql(folder, "DROP TABLE trash_attachment_refs"); sql(folder, "DROP TABLE trash_entries");
             sql(folder, "DROP TABLE note_blocks"); sql(folder, "DROP TABLE attachments");
             sql(folder, "ALTER TABLE notes DROP COLUMN blocks_initialized"); sql(folder, "PRAGMA user_version=1");
             Files.writeString(folder.resolve("backups"), "block backup directory");

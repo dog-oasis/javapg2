@@ -1,4 +1,4 @@
-const state = { pages: [], notes: [], activePageId: null, activeNoteId: null, expanded: new Set(), query: "" };
+const state = { pages: [], notes: [], activePageId: null, activeNoteId: null, expanded: new Set(), query: "", trashOpen: false };
 const $ = (selector) => document.querySelector(selector);
 const pageTree = $("#page-tree");
 const homeView = $("#home-view");
@@ -85,7 +85,7 @@ function renderTree() {
       actions.append(
         treeAction("＋", "子ページを追加", () => createPage(page.id)),
         treeAction("✎", "名前を変更", () => renamePage(page)),
-        treeAction("×", "ページを削除", () => removePage(page))
+        treeAction("削除", "削除", () => removePage(page))
       );
       row.append(expand, open, actions);
       item.append(row);
@@ -291,6 +291,13 @@ function showEditor(note = null) {
 
 function render() {
   renderTree(); renderHome();
+  $("#trash-view").classList.toggle("hidden", !state.trashOpen);
+  $("#trash-button").classList.toggle("active", state.trashOpen);
+  if (state.trashOpen) {
+    homeView.classList.add("hidden"); pageView.classList.add("hidden");
+    $("#home-button").classList.remove("active"); $("#breadcrumbs").textContent = "わたしの場所 / ゴミ箱";
+    renderTrashEntries(); return;
+  }
   const isHome = state.activePageId === null;
   homeView.classList.toggle("hidden", !isHome);
   pageView.classList.toggle("hidden", isHome);
@@ -305,13 +312,13 @@ function render() {
 function goHome() {
   if (editorBusy()) return;
   closeBlockEditor();
-  state.activePageId = null; state.activeNoteId = null; render();
+  state.trashOpen = false; state.activePageId = null; state.activeNoteId = null; render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function openPage(id) {
   if (editorBusy()) return;
-  state.activePageId = id; state.activeNoteId = null;
+  state.trashOpen = false; state.activePageId = id; state.activeNoteId = null;
   let page = findPage(id);
   while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
   render(); showEditor(null);
@@ -344,7 +351,7 @@ async function createPage(parentId) {
   pageSaving = true;
   try {
     const page = await api("/api/pages", { name, parentId: parentId || "" });
-    state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
+    state.trashOpen = false; state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
     if (parentId) state.expanded.add(parentId);
     render(); showEditor(null); showToast("ページを追加しました。");
   } catch (error) { showToast(error.message); }
@@ -365,25 +372,28 @@ async function renamePage(page) {
 
 async function removePage(page) {
   if (pageSaving || editorBusy()) return;
-  if (!window.confirm(`「${page.name}」と、その子ページ・ノートを削除します。よろしいですか？`)) return;
+  const removing = new Set([page.id]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const entry of state.pages) if (removing.has(entry.parentId) && !removing.has(entry.id)) { removing.add(entry.id); changed = true; }
+  }
+  rememberBlockDraft();
+  if ([...removing].some((id) => blockDrafts.has(`draft:${id}`))) { showToast("新しいノートの下書きを保存してから、ページをゴミ箱へ移動してください。"); return; }
+  if (!window.confirm(`「${page.name}」と、その子ページ・ノートをゴミ箱へ移動しますか？\n削除した項目は30日後に完全に削除されます。`)) return;
+  const editing = pageDraftsForTrash(removing);
   pageSaving = true;
+  setNoteSaving(true);
   try {
-    await api("/api/pages/delete", { id: page.id });
-    const removing = new Set([page.id]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const entry of state.pages) if (removing.has(entry.parentId) && !removing.has(entry.id)) { removing.add(entry.id); changed = true; }
-    }
-    state.pages = state.pages.filter((entry) => !removing.has(entry.id));
+    await api("/api/pages/delete", { id: page.id, ...editing });
     for (const note of state.notes) if (removing.has(note.pageId)) blockDrafts.delete(note.id);
-    for (const id of removing) blockDrafts.delete(`draft:${id}`);
-    if (removing.has(state.activePageId)) { editorKey = null; }
+    state.pages = state.pages.filter((entry) => !removing.has(entry.id));
+    if (removing.has(state.activePageId)) { editorKey = null; deletedBlocks = []; }
     state.notes = state.notes.filter((note) => !removing.has(note.pageId));
     if (removing.has(state.activePageId)) { state.activePageId = null; state.activeNoteId = null; }
-    render(); showToast("ページを削除しました。");
+    render(); showToast("ページをゴミ箱へ移動しました。30日間は復元できます。");
   } catch (error) { showToast(error.message); }
-  finally { pageSaving = false; }
+  finally { pageSaving = false; setNoteSaving(false); }
 }
 
 $("#home-button").addEventListener("click", goHome);
@@ -427,6 +437,7 @@ function setNoteSaving(saving) {
   noteSaving = saving;
   noteForm.querySelectorAll("input, textarea, button").forEach((control) => { control.disabled = saving; });
   $("#move-note-form").querySelectorAll("select, button").forEach((control) => { control.disabled = saving; });
+  updateBlockUndo();
 }
 
 $("#move-note-button").addEventListener("click", () => {
@@ -485,13 +496,15 @@ $("#move-note-form").addEventListener("submit", async (event) => {
 $("#delete-note-button").addEventListener("click", async () => {
   if (editorBusy()) return;
   const note = state.notes.find((item) => item.id === state.activeNoteId);
-  if (!note || !window.confirm(`「${note.title}」を削除しますか？`)) return;
+  if (!note || !window.confirm(`「${note.title}」をゴミ箱へ移動しますか？\n入力中の内容も一緒に保管します。\n削除した項目は30日後に完全に削除されます。`)) return;
+  rememberBlockDraft();
+  const values = blockDrafts.has(note.id) ? editorValues(note.pageId) : {};
   setNoteSaving(true);
   try {
-    await api("/api/notes/delete", { id: note.id });
+    await api("/api/notes/delete", { id: note.id, ...values });
     acceptBlockSave();
     state.notes = state.notes.filter((item) => item.id !== note.id); state.activeNoteId = null;
-    renderPage(); showEditor(null); renderHome(); showToast("ノートを削除しました。");
+    renderPage(); showEditor(null); renderHome(); showToast("ノートをゴミ箱へ移動しました。30日間は復元できます。");
   } catch (error) { showToast(error.message); }
   finally { setNoteSaving(false); }
 });
@@ -506,6 +519,7 @@ async function init() {
     const data = await api("/api/bootstrap");
     state.pages = data.pages; state.notes = data.notes;
     render();
+    if (data.notice) showToast(data.notice);
   } catch (error) {
     document.body.innerHTML = `<main style="max-width:560px;margin:15vh auto;padding:24px;font-family:sans-serif;color:#55504f"><h1>ノートを読み込めませんでした</h1><p>${error.message}</p><p>起動スクリプトからアプリを再起動してください。</p></main>`;
   }

@@ -25,18 +25,32 @@ public final class DatabaseSchema {
             sql.executeUpdate("INSERT INTO app_meta VALUES ('initialized', '0'), ('revision', '0')");
             sql.executeUpdate("PRAGMA application_id = " + APPLICATION_ID);
             createBlocks(connection);
-            sql.executeUpdate("PRAGMA user_version = 2");
+            createTrash(connection);
+            sql.executeUpdate("PRAGMA user_version = 4");
         }
     }
 
     static void check(Connection connection) throws SQLException {
+        check(connection, 4);
+    }
+
+    static void check(Connection connection, int version) throws SQLException {
         try (Statement sql = connection.createStatement()) {
             try (ResultSet rows = sql.executeQuery("PRAGMA application_id")) {
                 if (!rows.next() || rows.getInt(1) != APPLICATION_ID) throw new SQLException("My Object NoteのDBではありません。上書きせず停止します。");
             }
             try (ResultSet rows = sql.executeQuery("PRAGMA user_version")) {
-                if (!rows.next() || rows.getInt(1) != 2) throw new SQLException("未対応のDBバージョンです。");
+                if (!rows.next() || rows.getInt(1) != version) throw new SQLException("未対応のDBバージョンです。");
             }
+        }
+    }
+
+    static void createTrash(Connection connection) throws SQLException {
+        try (Statement sql = connection.createStatement()) {
+            sql.executeUpdate("CREATE TABLE trash_entries(id TEXT PRIMARY KEY NOT NULL, deleted_at INTEGER NOT NULL CHECK(deleted_at >= 0), payload BLOB NOT NULL)");
+            sql.executeUpdate("CREATE TABLE trash_attachment_refs(entry_id TEXT NOT NULL REFERENCES trash_entries(id) ON DELETE CASCADE, "
+                    + "attachment_id TEXT NOT NULL REFERENCES attachments(id), PRIMARY KEY(entry_id,attachment_id))");
+            sql.executeUpdate("CREATE INDEX trash_expiry ON trash_entries(deleted_at)");
         }
     }
 

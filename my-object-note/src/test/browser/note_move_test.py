@@ -222,7 +222,7 @@ def main():
                 client.js("$('#move-note-button').click(); $('#move-note-page').value='deep'; $('#move-note-form').requestSubmit()")
                 client.wait("!noteSaving && !$('#move-note-error').classList.contains('hidden')")
                 assert client.js("moveNoteDialog.open && state.activePageId==='source' && state.notes[0].pageId==='source'")
-                assert client.js("JSON.stringify(Object.fromEntries(Object.entries(editorValues('source')).filter(([key])=>!key.startsWith('block'))))") == json.dumps({"pageId": "source", **contents}, ensure_ascii=False, separators=(",", ":"))
+                assert client.js("JSON.stringify(Object.fromEntries(Object.entries(editorValues('source')).filter(([key])=>!key.startsWith('block') && !key.startsWith('deletedBlock'))))") == json.dumps({"pageId": "source", **contents}, ensure_ascii=False, separators=(",", ":"))
                 with closing(sqlite3.connect(database)) as connection, connection:
                     assert connection.execute("SELECT * FROM notes").fetchall() == before
                     connection.execute("DROP TRIGGER fail_move")
@@ -359,6 +359,40 @@ def main():
                 assert client.js("JSON.stringify(editorBlocks)") == saved_blocks
                 client.wait("[...document.querySelectorAll('.block-image-button img')].every(img=>img.complete && img.naturalWidth>0)")
                 print('PASS browser: real server restart preserves block headings, text, URL, image bytes and block order')
+                from trash_checks import check_trash
+                expected_trash = check_trash(client, database)
+                stop(server)
+                server = subprocess.Popen(command, cwd=project, stdout=log, stderr=log, **flags)
+                deadline = time.monotonic() + 60
+                while True:
+                    try:
+                        with urllib.request.urlopen(url + '/api/bootstrap', timeout=1):
+                            break
+                    except OSError:
+                        assert time.monotonic() < deadline and server.poll() is None, 'Restart failed'
+                        time.sleep(.1)
+                client.reload()
+                client.wait("typeof state!=='undefined' && state.notes.length===" + str(expected_trash['noteCount']))
+                client.js("$('#trash-button').click()")
+                client.wait('trashLoaded')
+                assert client.js('trashEntries.map(e=>e.id)') == expected_trash['ids']
+                print('PASS browser trash: real restart preserves trash entries, remaining days and capacity')
+                from block_trash_checks import check_block_trash
+                def restart_for_block_trash():
+                    nonlocal server
+                    stop(server)
+                    server = subprocess.Popen(command, cwd=project, stdout=log, stderr=log, **flags)
+                    deadline = time.monotonic() + 60
+                    while True:
+                        try:
+                            with urllib.request.urlopen(url + '/api/bootstrap', timeout=1):
+                                break
+                        except OSError:
+                            assert time.monotonic() < deadline and server.poll() is None, 'Individual trash restart failed'
+                            time.sleep(.1)
+                check_block_trash(client, database, restart_for_block_trash)
+                from usability_checks import check_usability
+                check_usability(client, folder, database, url, restart_for_block_trash, drag_page)
             finally:
                 if client:
                     client.close()

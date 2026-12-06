@@ -12,7 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
 
-/** 内容を確かめた画像だけを不変のファイルとして保存する。削除はバックアップ保護のため行わない。 */
+/** 内容を確かめた画像を不変のファイルとして保存する。完全削除は参照確認後にAttachmentRetirementが行う。 */
 public final class AttachmentStore {
     public static final int MAX_BYTES = 10 * 1024 * 1024;
     private final Path directory;

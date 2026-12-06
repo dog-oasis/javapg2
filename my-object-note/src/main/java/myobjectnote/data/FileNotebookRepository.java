@@ -23,6 +23,7 @@ public final class FileNotebookRepository implements NotebookRepository {
         if (!Files.exists(file)) return new NotebookData(new ArrayList<>(), new ArrayList<>(), true);
         List<Page> pages = new ArrayList<>();
         List<Note> notes = new ArrayList<>();
+        List<myobjectnote.model.TrashEntry> trash = new ArrayList<>();
         int lineNumber = 0;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             lineNumber++;
@@ -34,6 +35,8 @@ public final class FileNotebookRepository implements NotebookRepository {
                 } else if (fields[0].equals("N") && fields.length == 8) {
                     notes.add(new Note(decode(fields[1]), decode(fields[2]), decode(fields[3]), decode(fields[4]),
                             decode(fields[5]), decode(fields[6]), Long.parseLong(fields[7])));
+                } else if (fields[0].equals("T") && fields.length == 2) {
+                    trash.add(TrashCodec.decode(Base64.getDecoder().decode(fields[1])));
                 } else {
                     throw new IOException("形式が正しくありません");
                 }
@@ -41,7 +44,7 @@ public final class FileNotebookRepository implements NotebookRepository {
                 throw new IOException("保存データの " + lineNumber + " 行目を読み込めません: " + exception.getMessage(), exception);
             }
         }
-        return new NotebookData(pages, notes);
+        return new NotebookData(pages, notes, trash, false);
     }
 
     @Override
@@ -58,6 +61,7 @@ public final class FileNotebookRepository implements NotebookRepository {
             lines.add(String.join("\t", "N", encode(note.getId()), encode(note.getPageId()), encode(note.getTitle()),
                     encode(note.getBody()), encode(note.getMemo()), encode(note.getReflection()), Long.toString(note.getUpdatedAt())));
         }
+        for (var entry : data.getTrash()) lines.add("T\t" + Base64.getEncoder().encodeToString(TrashCodec.encode(entry)));
         Path temp = Files.createTempFile(file.toAbsolutePath().getParent(), "notebook-", ".tmp");
         try {
             Files.write(temp, lines, StandardCharsets.UTF_8);

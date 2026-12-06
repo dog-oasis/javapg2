@@ -131,11 +131,39 @@ public final class NotebookHttpTest {
                 post(client, port, "/api/pages/delete", 200, "id", page);
                 String after = get(client, port, "/api/bootstrap");
                 check(!after.contains(page) && !after.contains(child) && !after.contains(note) && !after.contains(cascadeNote), "cascade delete failed");
-                NotebookValidation.requireSame(seed(), disk(dataFolder));
+                var currentData = disk(dataFolder);
+                NotebookValidation.requireSame(seed(), new NotebookData(currentData.getPages(), currentData.getNotes()));
+                check(!currentData.getTrash().isEmpty(), "deleted notes/pages were not retained in trash");
                 stop(process);
                 process = start(project, port);
                 waitForStartup(process, client, port, project);
                 check(after.equals(get(client, port, "/api/bootstrap")), "restart changed saved data");
+                String trashNote = id(post(client, port, "/api/notes", 201, "pageId", "other", "title", "trash HTTP", "body", "saved body"));
+                post(client, port, "/api/notes/delete", 200, "id", trashNote, "title", "unsaved title", "body", "unsaved body");
+                String trashId = disk(dataFolder).getTrash().stream().filter(entry -> entry.getRootId().equals(trashNote)).findFirst().orElseThrow().getId();
+                String trashJson = get(client, port, "/api/trash");
+                check(trashJson.contains("unsaved title") && trashJson.contains("remainingDays\":30") && trashJson.contains("\"bytes\":"), "trash summary missing");
+                check(trashJson.contains("\"location\":\"その他 ＞ unsaved title\"") && trashJson.contains("unsaved body")
+                        && trashJson.contains("\"attachments\":[") && trashJson.contains("screen.png")
+                        && trashJson.contains("https://example.com") && trashJson.contains("\"pages\":[{"), "trash preview content or ownership missing");
+                NotebookData beforeViewing = disk(dataFolder);
+                byte[] beforeViewingDatabase = Files.readAllBytes(dataFolder.resolve("notebook.db"));
+                check(trashJson.equals(get(client, port, "/api/trash")), "preview changed on repeated view");
+                NotebookValidation.requireSame(beforeViewing, disk(dataFolder));
+                check(Arrays.equals(beforeViewingDatabase, Files.readAllBytes(dataFolder.resolve("notebook.db"))), "viewing trash changed SQLite");
+                post(client, port, "/api/trash/delete", 400, "id", trashId);
+                check(trashJson.equals(get(client, port, "/api/trash")), "unconfirmed purge changed trash");
+                post(client, port, "/api/trash/restore", 400, "id", trashId, "destination", "missing");
+                post(client, port, "/api/trash/restore", 200, "id", trashId);
+                check(get(client, port, "/api/bootstrap").contains("unsaved body"), "restored note lost editing");
+                post(client, port, "/api/notes/delete", 200, "id", trashNote);
+                trashId = disk(dataFolder).getTrash().stream().filter(entry -> entry.getRootId().equals(trashNote)).findFirst().orElseThrow().getId();
+                post(client, port, "/api/trash/delete", 200, "id", trashId, "confirm", "permanent");
+                post(client, port, "/api/trash/empty", 400);
+                post(client, port, "/api/trash/empty", 200, "confirm", "empty");
+                check(get(client, port, "/api/trash").contains("\"entries\":[],\"bytes\":0"), "empty trash failed");
+                stop(process); process = start(project, port); waitForStartup(process, client, port, project);
+                check(get(client, port, "/api/trash").contains("\"entries\":[],\"bytes\":0"), "restart resurrected purged items");
             } finally { stop(process); }
         });
     }

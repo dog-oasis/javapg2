@@ -37,6 +37,8 @@ public final class NotebookMigrator {
         Path database = directory.resolve("notebook.db");
         if (Files.exists(database)) {
             upgradeBlocks(database);
+            upgradeTrash(database);
+            upgradeBlockTrash(database);
             SqliteNotebookRepository repository = new SqliteNotebookRepository(database);
             repository.load(); // 破損・未知のDBなら停止。TSVで上書きしない。
             return repository;
@@ -72,6 +74,65 @@ public final class NotebookMigrator {
         NotebookValidation.requireSame(data, repository.load());
         if (backup != null) System.out.println("TSVのバックアップとSQLiteへの移行が完了しました: " + backup);
         return repository;
+    }
+
+    private static void upgradeBlockTrash(Path database) throws IOException {
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.resetOpenMode(org.sqlite.SQLiteOpenMode.CREATE); config.enforceForeignKeys(true); config.setBusyTimeout(1500);
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties()); var sql = connection.createStatement()) {
+            try (var rows = sql.executeQuery("PRAGMA user_version")) { if (!rows.next() || rows.getInt(1) != 3) return; }
+            DatabaseSchema.check(connection, 3); DatabaseSchema.checkIntegrity(connection);
+            long revision = checkedRevision(connection);
+            NotebookData existing = SqliteNotebookRepository.read(connection);
+            NotebookValidation.validate(existing);
+            try (var rows = sql.executeQuery("SELECT value FROM app_meta WHERE key='initialized'")) {
+                if (!rows.next() || !(rows.getString(1).equals("0") || rows.getString(1).equals("1"))
+                        || (rows.getString(1).equals("0") && (!existing.getPages().isEmpty() || !existing.getNotes().isEmpty() || !existing.getTrash().isEmpty())))
+                    throw new IOException("DBの初期化状態が不正です。変更せず停止します。");
+            }
+            NotebookBackup.beforeBlockTrashUpgrade(database.getParent());
+            connection.setAutoCommit(false);
+            try {
+                DatabaseSchema.check(connection, 3);
+                if (checkedRevision(connection) != revision) throw new IOException("バックアップ中にDBが変更されました。別のアプリを終了してから再起動してください。");
+                NotebookData before = SqliteNotebookRepository.read(connection);
+                try (var update = connection.prepareStatement("UPDATE app_meta SET value=? WHERE key='revision'")) {
+                    update.setString(1, Long.toString(checkedRevision(connection))); update.executeUpdate();
+                }
+                sql.executeUpdate("PRAGMA user_version=4");
+                NotebookValidation.requireSame(before, SqliteNotebookRepository.read(connection));
+                DatabaseSchema.checkIntegrity(connection); connection.commit();
+            } catch (Exception exception) { connection.rollback(); throw exception; }
+        } catch (java.sql.SQLException exception) { throw new IOException("個別項目のゴミ箱用DBへの更新に失敗しました。元データとバックアップを保持しています。", exception); }
+    }
+
+    private static void upgradeTrash(Path database) throws IOException {
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.resetOpenMode(org.sqlite.SQLiteOpenMode.CREATE); config.enforceForeignKeys(true); config.setBusyTimeout(1500);
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties()); var sql = connection.createStatement()) {
+            try (var rows = sql.executeQuery("PRAGMA user_version")) { if (!rows.next() || rows.getInt(1) != 2) return; }
+            DatabaseSchema.check(connection, 2); DatabaseSchema.checkIntegrity(connection); checkedRevision(connection);
+            NotebookData existing = SqliteNotebookRepository.read(connection, false);
+            NotebookValidation.validate(existing);
+            try (var rows = sql.executeQuery("SELECT value FROM app_meta WHERE key='initialized'")) {
+                if (!rows.next() || !(rows.getString(1).equals("0") || rows.getString(1).equals("1"))
+                        || (rows.getString(1).equals("0") && (!existing.getPages().isEmpty() || !existing.getNotes().isEmpty())))
+                    throw new IOException("DBの初期化状態が不正です。変更せず停止します。");
+            }
+            NotebookBackup.beforeTrashUpgrade(database.getParent()); // 画像も含めて照合できた場合だけDBを変更する。
+            connection.setAutoCommit(false);
+            try {
+                DatabaseSchema.check(connection, 2);
+                NotebookData before = SqliteNotebookRepository.read(connection, false);
+                DatabaseSchema.createTrash(connection);
+                try (var update = connection.prepareStatement("UPDATE app_meta SET value=? WHERE key='revision'")) {
+                    update.setString(1, Long.toString(checkedRevision(connection))); update.executeUpdate();
+                }
+                sql.executeUpdate("PRAGMA user_version=3");
+                NotebookValidation.requireSame(before, SqliteNotebookRepository.read(connection));
+                DatabaseSchema.checkIntegrity(connection); connection.commit();
+            } catch (Exception exception) { connection.rollback(); throw exception; }
+        } catch (java.sql.SQLException exception) { throw new IOException("ゴミ箱用DBへの更新に失敗しました。元データとバックアップを保持しています。", exception); }
     }
 
     /** v1は整合性検査とSQLite自身による一貫したバックアップ後、1トランザクションで拡張する。 */

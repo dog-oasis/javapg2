@@ -30,6 +30,7 @@
         <button class="icon-button add-root" id="add-root-page" type="button" title="ページを追加" aria-label="ページを追加">＋</button>
       </div>
       <nav id="page-tree" class="page-tree" aria-label="ページ一覧"></nav>
+      <button class="nav-link" id="trash-button" type="button"><span class="nav-icon">♲</span><span>ゴミ箱</span></button>
 
       <div class="sidebar-bottom">
         <div class="quote-card">
@@ -108,27 +109,66 @@
                 <span class="editing-label"><i></i><span id="editing-status">新しいノート</span></span>
                 <div class="editor-actions">
                   <button class="move-note-button hidden" id="move-note-button" type="button">移動</button>
-                  <button class="delete-note-button hidden" id="delete-note-button" type="button">削除</button>
                   <button class="save-button" type="submit">保存する <span>↗</span></button>
                 </div>
               </div>
               <label class="field-label title-label" for="note-title">タイトル</label>
               <input id="note-title" class="title-input" type="text" placeholder="ノートのタイトル" maxlength="120" autocomplete="off">
               <div id="block-list" aria-label="ノートの項目"></div>
-              <div class="block-add-actions">
+              <div class="block-add-actions" id="block-add-actions" aria-label="項目を追加">
                 <button type="button" class="soft-button" id="add-text-block">＋ 文章</button>
                 <button type="button" class="soft-button" id="add-image-block">＋ 写真・画像</button>
                 <button type="button" class="soft-button" id="add-url-block">＋ URL</button>
               </div>
+              <button type="button" class="soft-button" id="undo-block-delete" disabled>項目の削除を元に戻す</button>
               <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif" multiple hidden>
               <p class="block-help">画像はここへドラッグするか、スクリーンショットを貼り付けられます。<br>Windows: Ctrl＋V ／ Mac: Command＋V（PNG・JPEG・GIF、1枚10MBまで）</p>
               <p id="block-error" class="hidden" role="alert"></p>
               <p id="image-upload-status" role="status" aria-live="polite"></p>
+              <p id="block-undo-status" class="block-help" role="status" aria-live="polite"></p>
               <div class="editor-footnote"><span>✦</span> 自分のペースで、少しずつ。</div>
+              <div class="note-danger-zone"><button class="delete-note-button hidden" id="delete-note-button" type="button" title="削除するとゴミ箱へ移動し、30日間は復元できます">削除</button></div>
             </form>
           </section>
         </div>
       </section>
+      <section id="trash-view" class="home-view hidden" aria-labelledby="trash-heading">
+        <div class="home-section-title"><h1 id="trash-heading">ゴミ箱</h1><button type="button" class="soft-button" id="empty-trash-button">ゴミ箱を空にする</button></div>
+        <p class="trash-help">削除した項目は30日後に完全に削除されます</p>
+        <p class="trash-help">期限を過ぎた項目は、アプリ起動時に完全に削除します。ページ内の子ページ・ノート・画像もまとめて復元できます。</p>
+        <p id="trash-capacity" class="trash-help"></p>
+        <p id="trash-notice" class="trash-help" role="status"></p>
+        <p id="trash-error" class="hidden" role="alert"></p>
+        <div class="trash-search-controls">
+          <label for="trash-search">ゴミ箱を検索<input id="trash-search" type="search" placeholder="名前・文章・URL・元の場所で検索" autocomplete="off"></label>
+          <label for="trash-type-filter">種類<select id="trash-type-filter">
+            <option value="all">すべて</option><option value="page">ページ</option><option value="note">ノート</option>
+            <option value="text">文章</option><option value="image">画像</option><option value="url">リンク</option><option value="document">資料</option>
+          </select></label>
+        </div>
+        <p id="trash-result-count" class="trash-help" role="status" aria-live="polite"></p>
+        <p class="trash-help">内容は閲覧のみです。「ゴミ箱を空にする」は検索・絞り込みに関係なく、すべての項目が対象です。</p>
+        <div id="trash-list"></div>
+      </section>
+      <dialog id="restore-trash-dialog" class="move-note-dialog" aria-labelledby="restore-trash-heading">
+        <form id="restore-trash-form">
+          <h2 id="restore-trash-heading">ゴミ箱から復元</h2>
+          <p id="restore-trash-description"></p>
+          <label class="field-label" for="restore-trash-destination">復元先</label>
+          <select id="restore-trash-destination"></select>
+          <p id="restore-trash-error" class="hidden" role="alert"></p>
+          <div class="move-note-actions"><button type="button" id="cancel-restore-trash" class="soft-button">キャンセル</button><button type="submit" id="confirm-restore-trash" class="save-button">復元する</button></div>
+        </form>
+      </dialog>
+      <dialog id="permanent-delete-dialog" class="move-note-dialog" aria-labelledby="permanent-delete-heading">
+        <form id="permanent-delete-form">
+          <h2 id="permanent-delete-heading">完全に削除しますか？</h2>
+          <p id="permanent-delete-description"></p>
+          <p>この操作は元に戻せません。他のノートやゴミ箱の項目で使用中の画像・資料は残します。</p>
+          <p id="permanent-delete-error" class="hidden" role="alert"></p>
+          <div class="move-note-actions"><button type="button" id="cancel-permanent-delete" class="soft-button" autofocus>キャンセル</button><button type="submit" id="confirm-permanent-delete" class="danger-button">完全に削除する</button></div>
+        </form>
+      </dialog>
       <dialog id="move-note-dialog" class="move-note-dialog" aria-labelledby="move-note-heading" aria-describedby="move-note-description">
         <form id="move-note-form">
           <h2 id="move-note-heading">ノートを移動</h2>
@@ -151,5 +191,6 @@
   </div>
   <script src="/blocks.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/trash.js" defer></script>
 </body>
 </html>

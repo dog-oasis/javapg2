@@ -8,4 +8,6 @@ java -cp 'build:lib/*' myobjectnote.SaveFailureTest
 java -cp 'build:lib/*' myobjectnote.data.NotebookMigrationTest
 java -cp 'build:lib/*' myobjectnote.data.SqliteNotebookRepositoryTest
 java -cp 'build:lib/*' myobjectnote.data.NotebookBlocksTest
+java -cp 'build:lib/*' myobjectnote.data.NotebookTrashTest
+java -cp "build:lib/*" myobjectnote.data.NotebookBlockTrashTest
 java --add-modules jdk.httpserver -cp 'build:lib/*' myobjectnote.data.NotebookHttpTest

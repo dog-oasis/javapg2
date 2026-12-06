@@ -2,6 +2,7 @@ package myobjectnote.data;
 
 import myobjectnote.model.Note;
 import myobjectnote.model.NoteBlock;
+import myobjectnote.model.TrashEntry;
 import myobjectnote.model.Page;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteOpenMode;
@@ -79,14 +80,15 @@ public final class SqliteNotebookRepository implements NotebookRepository {
         long[] revision = new long[1];
         NotebookData data = transaction(connection -> {
             DatabaseSchema.check(connection);
+            AttachmentRetirement.recover(connection, file.getParent());
             DatabaseSchema.checkIntegrity(connection);
             NotebookData loaded = read(connection);
             NotebookValidation.validate(loaded);
             String initialized = meta(connection, "initialized");
             if (!initialized.equals("0") && !initialized.equals("1")) throw new SQLException("初期化状態が不正です。");
-            if (initialized.equals("0") && (!loaded.getPages().isEmpty() || !loaded.getNotes().isEmpty())) throw new SQLException("未初期化DBにデータがあります。");
+            if (initialized.equals("0") && (!loaded.getPages().isEmpty() || !loaded.getNotes().isEmpty() || !loaded.getTrash().isEmpty())) throw new SQLException("未初期化DBにデータがあります。");
             revision[0] = revision(connection);
-            return new NotebookData(loaded.getPages(), loaded.getNotes(), initialized.equals("0"));
+            return new NotebookData(loaded.getPages(), loaded.getNotes(), loaded.getTrash(), initialized.equals("0"));
         });
         expectedRevision = revision[0];
         return data;
@@ -96,18 +98,30 @@ public final class SqliteNotebookRepository implements NotebookRepository {
     public synchronized void save(NotebookData data) throws IOException {
         NotebookValidation.validate(data);
         if (expectedRevision == null) throw new IOException("保存前にDBを読み込んでください。");
-        long nextRevision = transaction(connection -> {
+        AttachmentRetirement retirement = new AttachmentRetirement(file.getParent());
+        long nextRevision;
+        try {
+        nextRevision = transaction(connection -> {
             DatabaseSchema.check(connection);
             long currentRevision = revision(connection);
             if (currentRevision != expectedRevision) throw new IOException("別の起動中のアプリがDBを更新しました。再起動してからやり直してください。");
-            writeChanges(connection, read(connection), data);
+            NotebookData before = read(connection);
+            writeChanges(connection, before, data);
+            Set<String> candidates = attachmentIds(before.getTrash());
+            candidates.removeAll(attachmentIds(data.getTrash()));
+            retirement.stage(connection, candidates);
             putMeta(connection, "initialized", "1");
             putMeta(connection, "revision", Long.toString(Math.addExact(currentRevision, 1)));
             NotebookValidation.requireSame(data, read(connection));
             DatabaseSchema.checkIntegrity(connection);
             return currentRevision + 1;
         });
+        } catch (IOException exception) {
+            try { retirement.rollback(); } catch (IOException rollback) { exception.addSuppressed(rollback); }
+            throw exception;
+        }
         expectedRevision = nextRevision;
+        retirement.finish();
     }
 
     /** 移行用の新規一時ファイルだけに構造を作る。既存DBには呼ばない。 */
@@ -127,7 +141,9 @@ public final class SqliteNotebookRepository implements NotebookRepository {
         });
     }
 
-    private static NotebookData read(Connection connection) throws SQLException {
+    static NotebookData read(Connection connection) throws SQLException, IOException { return read(connection, true); }
+
+    static NotebookData read(Connection connection, boolean includeTrash) throws SQLException, IOException {
         List<Page> pages = new ArrayList<>();
         List<Note> notes = new ArrayList<>();
         Map<String, List<NoteBlock>> blocks = new HashMap<>();
@@ -144,10 +160,44 @@ public final class SqliteNotebookRepository implements NotebookRepository {
                         rows.getString(4), rows.getString(5), rows.getString(6), rows.getLong(7), blocks.getOrDefault(rows.getString(1), new ArrayList<>()), rows.getBoolean(8)));
             }
         }
-        return new NotebookData(pages, notes);
+        List<TrashEntry> trash = new ArrayList<>();
+        if (includeTrash) try (Statement sql = connection.createStatement(); ResultSet rows = sql.executeQuery("SELECT id,deleted_at,payload FROM trash_entries ORDER BY rowid")) {
+            while (rows.next()) {
+                TrashEntry entry = TrashCodec.decode(rows.getBytes(3));
+                if (!entry.getId().equals(rows.getString(1)) || entry.getDeletedAt() != rows.getLong(2)) throw new IOException("ゴミ箱の管理情報が一致しません。");
+                trash.add(entry);
+            }
+        }
+        if (includeTrash) try (PreparedStatement sql = connection.prepareStatement("SELECT attachment_id FROM trash_attachment_refs WHERE entry_id=?")) {
+            for (TrashEntry entry : trash) {
+                Set<String> actual = new HashSet<>(); sql.setString(1, entry.getId());
+                try (ResultSet rows = sql.executeQuery()) { while (rows.next()) actual.add(rows.getString(1)); }
+                if (!actual.equals(attachmentIds(java.util.List.of(entry)))) throw new IOException("ゴミ箱の添付情報が一致しません。削除せず停止します。");
+            }
+        }
+        return new NotebookData(pages, notes, trash, false);
     }
 
-    private static void writeChanges(Connection connection, NotebookData before, NotebookData after) throws SQLException {
+    private static void writeChanges(Connection connection, NotebookData before, NotebookData after) throws SQLException, IOException {
+        Map<String, TrashEntry> oldTrash = new HashMap<>();
+        for (TrashEntry entry : before.getTrash()) oldTrash.put(entry.getId(), entry);
+        Set<String> remainingTrash = new HashSet<>();
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO trash_entries(id,deleted_at,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET deleted_at=excluded.deleted_at,payload=excluded.payload");
+             PreparedStatement clear = connection.prepareStatement("DELETE FROM trash_attachment_refs WHERE entry_id=?");
+             PreparedStatement reference = connection.prepareStatement("INSERT INTO trash_attachment_refs VALUES (?,?)");
+             PreparedStatement delete = connection.prepareStatement("DELETE FROM trash_entries WHERE id=?")) {
+            for (TrashEntry entry : after.getTrash()) {
+                remainingTrash.add(entry.getId());
+                byte[] payload = TrashCodec.encode(entry);
+                if (oldTrash.containsKey(entry.getId()) && java.util.Arrays.equals(payload, TrashCodec.encode(oldTrash.get(entry.getId())))) continue;
+                insert.setString(1, entry.getId()); insert.setLong(2, entry.getDeletedAt()); insert.setBytes(3, payload); insert.executeUpdate();
+                clear.setString(1, entry.getId()); clear.executeUpdate();
+                for (String id : attachmentIds(java.util.List.of(entry))) {
+                    reference.setString(1, entry.getId()); reference.setString(2, id); reference.executeUpdate();
+                }
+            }
+            for (TrashEntry entry : before.getTrash()) if (!remainingTrash.contains(entry.getId())) { delete.setString(1, entry.getId()); delete.executeUpdate(); }
+        }
         Map<String, List<String>> old = new HashMap<>();
         List<List<String>> beforeValues = NotebookValidation.values(before);
         for (int i = 0; i < beforeValues.size(); i++) {
@@ -217,6 +267,13 @@ public final class SqliteNotebookRepository implements NotebookRepository {
                 sql.setString(1, page.getId()); sql.executeUpdate();
             }
         }
+    }
+
+    public static Set<String> attachmentIds(List<TrashEntry> entries) {
+        Set<String> result = new HashSet<>();
+        for (TrashEntry entry : entries) for (Note note : entry.getNotes()) for (NoteBlock block : note.getBlocks())
+            if (block.getAttachmentId() != null) result.add(block.getAttachmentId());
+        return result;
     }
 
     private static long revision(Connection connection) throws SQLException {
