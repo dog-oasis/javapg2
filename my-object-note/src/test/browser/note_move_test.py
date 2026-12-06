@@ -393,6 +393,8 @@ def main():
                 check_block_trash(client, database, restart_for_block_trash)
                 from usability_checks import check_usability
                 check_usability(client, folder, database, url, restart_for_block_trash, drag_page)
+                from document_checks import check_documents
+                check_documents(client, folder, database, url, restart_for_block_trash, drag_page)
             finally:
                 if client:
                     client.close()

@@ -116,13 +116,15 @@
               <input id="note-title" class="title-input" type="text" placeholder="ノートのタイトル" maxlength="120" autocomplete="off">
               <div id="block-list" aria-label="ノートの項目"></div>
               <div class="block-add-actions" id="block-add-actions" aria-label="項目を追加">
-                <button type="button" class="soft-button" id="add-text-block">＋ 文章</button>
-                <button type="button" class="soft-button" id="add-image-block">＋ 写真・画像</button>
-                <button type="button" class="soft-button" id="add-url-block">＋ URL</button>
+                <button type="button" class="soft-button" id="add-text-block">＋ 文章を追加</button>
+                <button type="button" class="soft-button" id="add-image-block">＋ 画像ファイルを選ぶ</button>
+                <button type="button" class="soft-button" id="add-document-block">＋ 資料を追加</button>
+                <button type="button" class="soft-button" id="add-url-block">＋ リンクを追加</button>
               </div>
               <button type="button" class="soft-button" id="undo-block-delete" disabled>項目の削除を元に戻す</button>
               <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif" multiple hidden>
-              <p class="block-help">画像はここへドラッグするか、スクリーンショットを貼り付けられます。<br>Windows: Ctrl＋V ／ Mac: Command＋V（PNG・JPEG・GIF、1枚10MBまで）</p>
+              <input type="file" id="document-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.odg,.odf,.ott,.ots,.otp,.rtf,.txt,.text,.csv,.tsv,.md,.markdown,.log,.json,.xml,.yaml,.yml,.toml,.ini,.cfg,.tex,.bib,.epub,.pages,.numbers,.key" multiple hidden>
+              <p class="block-help">写真・スクリーンショットは、ここへ直接貼り付けるかドラッグ＆ドロップできます。<br>貼り付け：Windowsは Ctrl＋V ／ Macは Command＋V。画像はPNG・JPEG・GIF、1枚10MBまで。<br>資料もドラッグ＆ドロップで追加できます（1ファイル25MB、添付全体で1GBまで）。元のファイルは変更しません。<br>Googleドキュメント・スプレッドシート、Canva、Notionなどは「リンクを追加」から、見出しに名前、内容に共有用のアドレスを入力してください。</p>
               <p id="block-error" class="hidden" role="alert"></p>
               <p id="image-upload-status" role="status" aria-live="polite"></p>
               <p id="block-undo-status" class="block-help" role="status" aria-live="polite"></p>
@@ -145,6 +147,7 @@
             <option value="all">すべて</option><option value="page">ページ</option><option value="note">ノート</option>
             <option value="text">文章</option><option value="image">画像</option><option value="url">リンク</option><option value="document">資料</option>
           </select></label>
+          <label for="trash-sort">並び順<select id="trash-sort"><option value="newest">削除日時が新しい順</option><option value="oldest">削除日時が古い順</option></select></label>
         </div>
         <p id="trash-result-count" class="trash-help" role="status" aria-live="polite"></p>
         <p class="trash-help">内容は閲覧のみです。「ゴミ箱を空にする」は検索・絞り込みに関係なく、すべての項目が対象です。</p>

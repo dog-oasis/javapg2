@@ -282,3 +282,7 @@ input.block-content { min-height: 0; }
 .trash-contents h3, .trash-contents h4, .trash-card-preview h4 { margin: 0 0 8px; color: #675d58; font-size: 13px; overflow-wrap: anywhere; }
 .trash-card-preview a { color: #638b60; overflow-wrap: anywhere; }
 #block-add-actions { padding: 10px; margin: 12px 0 18px; border: 1px dashed #c8b9a9; border-radius: 6px; }
+.document-attachment { padding: 10px; border: 1px solid #eee8e2; border-radius: 5px; background: #fdfbf8; font-size: 12px; }
+.document-name { margin: 0 0 6px; color: #675d58; overflow-wrap: anywhere; }
+.document-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.document-actions a { display: inline-block; margin-top: 0; text-decoration: none; }

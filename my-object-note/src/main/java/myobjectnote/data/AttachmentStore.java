@@ -15,6 +15,8 @@ import java.util.UUID;
 /** 内容を確かめた画像を不変のファイルとして保存する。完全削除は参照確認後にAttachmentRetirementが行う。 */
 public final class AttachmentStore {
     public static final int MAX_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+    public static final long MAX_TOTAL_BYTES = 1024L * 1024 * 1024;
     private final Path directory;
 
     public AttachmentStore(Path dataDirectory) { directory = dataDirectory.toAbsolutePath(); }
@@ -48,17 +50,44 @@ public final class AttachmentStore {
                 reader.setInput(input);
                 format = reader.getFormatName().toLowerCase(java.util.Locale.ROOT);
                 long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                if (pixels <= 0 || pixels > 40_000_000) throw new IllegalArgumentException("画像のサイズが大きすぎます（最大4000万画素）。");
+                if (pixels <= 0 || pixels > 40_000_000) throw new IllegalArgumentException("画像が大きすぎます（最大4000万画素）。画像を小さく保存してから、もう一度追加してください。");
                 if (!java.util.List.of("png", "jpeg", "gif").contains(format)) throw new IllegalArgumentException("PNG・JPEG・GIFの画像を選んでください。");
                 if (reader.read(0) == null) throw new IllegalArgumentException("画像を読み込めません。");
             } finally { reader.dispose(); }
         }
+        return persist(cleanName(name), "image/" + format, format.equals("jpeg") ? "jpg" : format, bytes);
+    }
+
+    public synchronized Attachment saveDocument(String name, byte[] bytes) throws IOException {
+        if (bytes.length == 0) throw new IllegalArgumentException("空の資料は追加できません。内容を保存したファイルを選んでください。");
+        if (bytes.length > MAX_DOCUMENT_BYTES) throw new IllegalArgumentException("資料は1ファイル25MBまでです。内容を分けるか、小さく保存してから追加してください。");
+        String clean = cleanName(name);
+        String type = DocumentFormats.validate(clean, bytes);
+        return persist(clean, type, DocumentFormats.extension(clean), bytes);
+    }
+
+    private static String cleanName(String name) {
+        String clean = name == null || name.isBlank() ? "画像" : name.replace('\\', '/');
+        clean = clean.substring(clean.lastIndexOf('/') + 1).replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]", "");
+        if (clean.length() > 255) {
+            String extension = DocumentFormats.extension(clean);
+            clean = extension.length() > 16 ? clean.substring(0, 255) : clean.substring(0, 254 - extension.length()) + "." + extension;
+        }
+        return clean;
+    }
+
+    private Attachment persist(String cleanName, String mediaType, String extension, byte[] bytes) throws IOException {
+        try (Connection connection = connect()) {
+            DatabaseSchema.check(connection);
+            try (var sql = connection.createStatement(); var rows = sql.executeQuery("SELECT COALESCE(SUM(byte_size),0) FROM attachments")) {
+                if (!rows.next()) throw new SQLException("Attachment size unavailable");
+                if (rows.getLong(1) > MAX_TOTAL_BYTES - bytes.length)
+                    throw new IllegalArgumentException("添付ファイルの合計が1GBを超えます。不要な添付をゴミ箱から完全に削除してから、もう一度追加してください。バックアップの容量は別です。");
+            }
+        } catch (SQLException exception) { throw new IOException("添付ファイルの保存先を確認できません。アプリを再起動してからお試しください。", exception); }
         String id = UUID.randomUUID().toString();
-        String storedName = id + (format.equals("jpeg") ? ".jpg" : "." + format);
-        String cleanName = name == null || name.isBlank() ? "画像" : name.replace('\\', '/');
-        cleanName = cleanName.substring(cleanName.lastIndexOf('/') + 1);
-        if (cleanName.length() > 255) cleanName = cleanName.substring(0, 255);
-        Attachment attachment = new Attachment(id, cleanName, "image/" + format, storedName, bytes.length, hash(bytes));
+        String storedName = id + "." + extension;
+        Attachment attachment = new Attachment(id, cleanName, mediaType, storedName, bytes.length, hash(bytes));
         Path files = directory.resolve("attachments");
         Files.createDirectories(files);
         Path temporary = Files.createTempFile(files, "upload-", ".tmp");
@@ -74,15 +103,16 @@ public final class AttachmentStore {
             Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE);
             try (Connection connection = connect()) {
                 DatabaseSchema.check(connection);
-                try (PreparedStatement sql = connection.prepareStatement("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")) {
+                try (PreparedStatement sql = connection.prepareStatement("INSERT INTO attachments SELECT ?,?,?,?,?,?,? WHERE (SELECT COALESCE(SUM(byte_size),0) FROM attachments) <= ?")) {
                     sql.setString(1, id); sql.setString(2, cleanName); sql.setString(3, storedName); sql.setString(4, attachment.mediaType);
                     sql.setLong(5, bytes.length); sql.setString(6, attachment.sha256); sql.setLong(7, System.currentTimeMillis());
-                    sql.executeUpdate();
+                    sql.setLong(8, MAX_TOTAL_BYTES - bytes.length);
+                    if (sql.executeUpdate() != 1) throw new IllegalArgumentException("添付ファイルの合計が1GBを超えます。不要な添付をゴミ箱から完全に削除してから、もう一度追加してください。");
                     committed = true;
                 }
             } catch (SQLException exception) {
                 // INSERTの確定後のclose失敗をアップロード失敗として扱わない。
-                if (!committed) throw new IOException("画像情報を保存できませんでした。もう一度お試しください。", exception);
+                if (!committed) throw new IOException("添付ファイルを記録できませんでした。空き容量や保存先への書き込みを確認し、もう一度追加してください。", exception);
             }
             return attachment;
         } finally {
@@ -99,17 +129,17 @@ public final class AttachmentStore {
             try (ResultSet rows = sql.executeQuery()) {
                 return rows.next() ? new Attachment(id, rows.getString(1), rows.getString(2), rows.getString(3), rows.getLong(4), rows.getString(5)) : null;
             }
-        } catch (SQLException exception) { throw new IOException("画像情報を読み込めません。", exception); }
+        } catch (SQLException exception) { throw new IOException("添付ファイルの情報を読み込めません。アプリを再起動してからお試しください。", exception); }
     }
 
     public byte[] read(Attachment attachment) throws IOException {
-        if (!attachment.storedName.matches("[0-9a-f-]{36}\\.[a-z0-9]{1,10}")) throw new IOException("画像の保存ファイル名が不正です。");
+        if (!attachment.storedName.matches("[0-9a-f-]{36}\\.[a-z0-9]{1,10}")) throw new IOException("添付ファイルの保存情報を確認できません。バックアップと保存先を確認してください。");
         Path files = directory.resolve("attachments");
         Path path = files.resolve(attachment.storedName).normalize();
-        if (!path.getParent().equals(files) || Files.isSymbolicLink(path)) throw new IOException("画像の保存先が不正です。");
-        if (Files.size(path) != attachment.size || attachment.size > MAX_BYTES) throw new IOException("画像が変更されています。");
+        if (!path.getParent().equals(files) || Files.isSymbolicLink(path)) throw new IOException("添付ファイルの保存先を確認できません。元の保存フォルダーに戻してからお試しください。");
+        if (Files.size(path) != attachment.size || attachment.size > (attachment.mediaType.startsWith("image/") ? MAX_BYTES : MAX_DOCUMENT_BYTES)) throw new IOException("添付ファイルが移動または変更されています。保存フォルダーとバックアップを確認してください。");
         byte[] bytes = Files.readAllBytes(path);
-        if (!hash(bytes).equals(attachment.sha256)) throw new IOException("画像の照合に失敗しました。");
+        if (!hash(bytes).equals(attachment.sha256)) throw new IOException("添付ファイルの内容が保存時と異なります。バックアップからの復元を確認してください。");
         return bytes;
     }
 

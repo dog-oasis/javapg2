@@ -3,6 +3,7 @@ let editorBlocks = [];
 let editorKey = null;
 let editorBaseline = "";
 let activeImageUploads = 0;
+let fileUploadQueue = Promise.resolve();
 let draggedBlockId = null;
 let deletedBlocks = [];
 const blockDrafts = new Map();
@@ -76,6 +77,41 @@ function blockError(message) {
 
 // Use the body as an anchor without moving any existing row, even in old layouts
 // that already have custom items below memo/reflection. Missing anchors are allowed.
+function clearBlockError() {
+  const error = blockElement("#block-error"); error.textContent = ""; error.classList.add("hidden");
+}
+
+function documentFileView(attachmentId, knownFile = null) {
+  const container = document.createElement("div"); container.className = "document-attachment";
+  const show = (file) => {
+    container.replaceChildren();
+    const name = document.createElement("p"); name.className = "document-name"; name.textContent = file.name;
+    const info = document.createElement("p"); info.className = "block-help";
+    const extension = file.name.includes(".") ? file.name.split(".").at(-1).toUpperCase() : "資料";
+    info.textContent = `${extension}形式 · ${Math.ceil(file.size / 1024).toLocaleString()} KB`;
+    const actions = document.createElement("div"); actions.className = "document-actions";
+    if (["application/pdf", "text/plain"].includes(file.mediaType)) {
+      const preview = document.createElement("a"); preview.className = "soft-button document-preview";
+      preview.textContent = "ブラウザーで見る ↗"; preview.href = `/attachments/${encodeURIComponent(attachmentId)}?view=1`;
+      preview.target = "_blank"; preview.rel = "noopener noreferrer"; actions.append(preview);
+    }
+    const download = document.createElement("a"); download.className = "soft-button document-download";
+    download.textContent = "取り出す"; download.href = `/attachments/${encodeURIComponent(attachmentId)}?download=1`;
+    download.download = file.name; actions.append(download);
+    const help = document.createElement("p"); help.className = "block-help";
+    help.textContent = "「取り出す」でコピーを保存し、対応するソフトで開けます。資料の内容はここでは編集しません。";
+    container.append(name, info, actions, help);
+  };
+  if (knownFile) show(knownFile);
+  else {
+    container.textContent = "資料の情報を読み込んでいます…";
+    fetch(`/api/attachments/${encodeURIComponent(attachmentId)}`).then(async (response) => {
+      if (!response.ok) throw new Error(); show(await response.json());
+    }).catch(() => { container.textContent = "資料の情報を読み込めません。アプリが起動しているか確認し、ノートを開き直してください。"; });
+  }
+  return container;
+}
+
 function newBlockPosition() {
   const start = editorBlocks.findIndex(block => block.id === "legacy-body") + 1;
   const position = editorBlocks.findIndex((block, index) => index >= start && ["legacy-memo", "legacy-reflection"].includes(block.id));
@@ -86,8 +122,8 @@ function addBlock(type, extra = {}) {
   if (noteSaving) return;
   syncBlockInputs();
   if (editorBlocks.length >= 200) { blockError("項目は200個まで追加できます。"); return; }
-  const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "URL"}[type], content: "", attachmentId: null, ...extra };
-  editorBlocks.splice(newBlockPosition(), 0, block); renderBlocks(); rememberBlockDraft();
+  const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "リンク", document: "資料"}[type], content: "", attachmentId: null, ...extra };
+  editorBlocks.splice(newBlockPosition(), 0, block); clearBlockError(); renderBlocks(); rememberBlockDraft();
   return block;
 }
 
@@ -152,6 +188,8 @@ function renderBlocks() {
         };
         input.addEventListener("input", update); update(); row.append(link);
       }
+    } else if (block.type === "document") {
+      row.append(documentFileView(block.attachmentId));
     } else if (block.type === "image") {
       const preview = document.createElement("button"); preview.type = "button"; preview.className = "block-image-button"; preview.title = "画像を拡大";
       const image = document.createElement("img"); image.src = `/attachments/${encodeURIComponent(block.attachmentId)}`; image.alt = block.heading || "追加した画像";
@@ -197,36 +235,52 @@ function clearBlockHints() {
   document.querySelectorAll(".block-drop-before, .block-drop-after").forEach((row) => row.classList.remove("block-drop-before", "block-drop-after"));
 }
 
-async function uploadImages(files) {
-  if (noteSaving || !editorKey || !files.length) return;
+function uploadImages(files) { return uploadFiles(files, "image"); }
+function uploadDocuments(files) { return uploadFiles(files, "document"); }
+
+function uploadFiles(files, selectedType = null) {
+  if (noteSaving || !editorKey || !files.length) return Promise.resolve();
   const key = editorKey;
   activeImageUploads++;
-  blockElement("#image-upload-status").textContent = "画像を追加しています…";
+  blockElement("#image-upload-status").textContent = "ファイルを追加しています…";
   blockElement('#note-form button[type="submit"]').disabled = true;
-  try {
-    for (const file of files) {
-      if (editorBlocks.length >= 200) throw new Error("項目は200個まで追加できます。");
-      if (file.size > 10 * 1024 * 1024) throw new Error("画像は1枚10MB以下で追加してください。");
-      if (!["image/png", "image/jpeg", "image/gif"].includes(file.type)) throw new Error("PNG・JPEG・GIFの画像を選んでください。");
-      const response = await fetch(`/api/attachments?name=${encodeURIComponent(file.name || "スクリーンショット.png")}`, {
-        method: "POST", headers: { "Content-Type": file.type }, body: file
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "画像を保存できませんでした。");
-      if (editorKey !== key) throw new Error("編集先が変わりました。もう一度画像を追加してください。");
-      addBlock("image", { heading: file.name || "スクリーンショット", attachmentId: result.id });
+  fileUploadQueue = fileUploadQueue.then(async () => {
+    let added = 0;
+    try {
+      for (const file of files) {
+        if (editorBlocks.length >= 200) throw new Error("項目は200個までです。別のノートに追加してください。");
+        const image = selectedType ? selectedType === "image" : ["image/png", "image/jpeg", "image/gif"].includes(file.type) || /\.(png|jpe?g|gif)$/i.test(file.name);
+        const limit = image ? 10 : 25;
+        if (file.size > limit * 1024 * 1024) throw new Error(`${image ? "画像" : "資料"}は1ファイル${limit}MBまでです。小さく保存するか、内容を分けてから追加してください。`);
+        if (image && selectedType === "image" && !["image/png", "image/jpeg", "image/gif"].includes(file.type) && !/\.(png|jpe?g|gif)$/i.test(file.name))
+          throw new Error("この画像形式には対応していません。PNG・JPEG・GIFに変換してから選んでください。");
+        let response;
+        try {
+          response = await fetch(`/api/${image ? "attachments" : "documents"}?name=${encodeURIComponent(file.name || "スクリーンショット.png")}`, {
+            method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file
+          });
+        } catch { throw new Error("アプリに接続できません。アプリが起動しているか確認して、もう一度追加してください。"); }
+        const result = await response.json().catch(() => { throw new Error("アプリからの応答を確認できません。アプリを再起動してから、もう一度追加してください。"); });
+        if (!response.ok) throw new Error(result.error || "ファイルを保存できません。空き容量を確認して、もう一度追加してください。");
+        if (editorKey !== key) throw new Error("追加先のノートが変わりました。ノートを開き直して、もう一度ファイルを追加してください。");
+        addBlock(image ? "image" : "document", { heading: file.name || "スクリーンショット", content: image ? "" : result.name, attachmentId: result.id });
+        added++;
+      }
+      blockElement("#image-upload-status").textContent = "追加しました。「保存する」でノートに保存できます。";
+    } catch (error) {
+      blockError(error.message);
+      blockElement("#image-upload-status").textContent = added ? `${added}件は追加できました。「保存する」で保存してください。` : "ファイルは追加できませんでした。入力中の内容は残しています。";
     }
-    blockElement("#image-upload-status").textContent = "画像を追加しました。「保存する」でノートに保存できます。";
-  } catch (error) { blockError(error.message); }
-  finally {
+  }).finally(() => {
     activeImageUploads--;
     if (!activeImageUploads) blockElement('#note-form button[type="submit"]').disabled = noteSaving;
-  }
+  });
+  return fileUploadQueue;
 }
 
 function editorBusy() {
   if (!noteSaving && !activeImageUploads && !(typeof trashSaving !== "undefined" && trashSaving)) return false;
-  showToast("保存・画像の追加が終わるまでお待ちください。"); return true;
+  showToast("保存・ファイルの追加が終わるまでお待ちください。"); return true;
 }
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -236,6 +290,8 @@ window.addEventListener("DOMContentLoaded", () => {
   blockElement("#add-text-block").addEventListener("click", () => addBlock("text"));
   blockElement("#add-url-block").addEventListener("click", () => addBlock("url"));
   blockElement("#add-image-block").addEventListener("click", () => blockElement("#image-file-input").click());
+  blockElement("#add-document-block").addEventListener("click", () => blockElement("#document-file-input").click());
+  blockElement("#document-file-input").addEventListener("change", (event) => { uploadDocuments([...event.target.files]); event.target.value = ""; });
   blockElement("#image-file-input").addEventListener("change", (event) => { uploadImages([...event.target.files]); event.target.value = ""; });
   form.addEventListener("paste", (event) => {
     const images = [...(event.clipboardData?.items || [])].filter((item) => item.kind === "file" && item.type.startsWith("image/"))
@@ -251,7 +307,7 @@ window.addEventListener("DOMContentLoaded", () => {
   form.addEventListener("drop", (event) => {
     form.classList.remove("image-drop-active");
     if (!event.dataTransfer.files.length) return;
-    event.preventDefault(); uploadImages([...event.dataTransfer.files]);
+    event.preventDefault(); uploadFiles([...event.dataTransfer.files]);
   });
   // 項目のIDや外部ファイルが編集欄へ文字として入るのを防ぐ。
   document.addEventListener("dragover", (event) => {

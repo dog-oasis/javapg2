@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import myobjectnote.model.Note;
 import myobjectnote.model.NoteBlock;
 import myobjectnote.data.AttachmentStore;
+import myobjectnote.data.DocumentFormats;
 import myobjectnote.model.Page;
 import myobjectnote.service.NotebookService;
 import java.io.IOException;
@@ -25,14 +26,26 @@ public final class NotebookServer {
             try {
                 if (!exchange.getRequestMethod().equals("GET")) { sendError(exchange, 405, "この操作は利用できません。"); return; }
                 var attachment = attachments.find(exchange.getRequestURI().getPath().substring("/attachments/".length()));
-                if (attachment == null) { sendError(exchange, 404, "画像が見つかりません。"); return; }
+                if (attachment == null) { sendError(exchange, 404, "添付ファイルが見つかりません。ノートを開き直して確認してください。"); return; }
                 byte[] bytes = attachments.read(attachment);
-                exchange.getResponseHeaders().set("Content-Type", attachment.mediaType);
+                String query = exchange.getRequestURI().getRawQuery();
+                boolean preview = "view=1".equals(query), image = attachment.mediaType.startsWith("image/");
+                if (preview && !image && !DocumentFormats.canPreview(attachment.mediaType)) {
+                    sendError(exchange, 400, "この資料は「取り出す」で保存し、対応するソフトで開いてください。"); return;
+                }
+                if (preview && attachment.mediaType.equals("text/plain")) bytes = DocumentFormats.textPreview(bytes);
+                String disposition = "download=1".equals(query) || (!image && !preview) ? "attachment" : "inline";
+                String encodedName = java.net.URLEncoder.encode(attachment.name, StandardCharsets.UTF_8).replace("+", "%20");
+                exchange.getResponseHeaders().set("Content-Disposition", disposition + "; filename=\"attachment." + DocumentFormats.extension(attachment.storedName)
+                        + "\"; filename*=UTF-8''" + encodedName);
+                exchange.getResponseHeaders().set("Content-Type", attachment.mediaType.equals("text/plain") && preview ? "text/plain; charset=UTF-8" : attachment.mediaType);
                 exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'");
+                exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
                 exchange.getResponseHeaders().set("Cache-Control", "no-store");
                 exchange.sendResponseHeaders(200, bytes.length);
                 try (var output = exchange.getResponseBody()) { output.write(bytes); }
-            } catch (IOException exception) { sendError(exchange, 500, "画像を読み込めません。保存ファイルを確認してください。"); }
+            } catch (IOException exception) { sendError(exchange, 500, "添付ファイルを読み込めません。保存フォルダーにファイルがあるか、移動や変更をしていないか確認してください。"); }
         });
         server.createContext("/", NotebookServer::handleStatic);
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
@@ -52,17 +65,22 @@ public final class NotebookServer {
             if (path.equals("/api/trash") && method.equals("GET")) {
                 send(exchange, 200, "application/json; charset=UTF-8", trashJson(service, attachments)); return;
             }
+            if (path.startsWith("/api/attachments/") && method.equals("GET")) {
+                var attachment = attachments.find(path.substring("/api/attachments/".length()));
+                if (attachment == null) { sendError(exchange, 404, "添付ファイルが見つかりません。ノートを開き直して確認してください。"); return; }
+                send(exchange, 200, "application/json; charset=UTF-8", attachmentJson(attachment)); return;
+            }
             if (!method.equals("POST")) {
                 sendError(exchange, 405, "この操作は利用できません。");
                 return;
             }
-            if (path.equals("/api/attachments")) {
+            if (path.equals("/api/attachments") || path.equals("/api/documents")) {
                 String name = exchange.getRequestURI().getRawQuery();
                 name = name != null && name.startsWith("name=") ? URLDecoder.decode(name.substring(5), StandardCharsets.UTF_8) : "画像";
-                var attachment = attachments.save(name, readLimited(exchange, AttachmentStore.MAX_BYTES));
-                send(exchange, 201, "application/json; charset=UTF-8", "{\"id\":" + Json.quote(attachment.id)
-                        + ",\"name\":" + Json.quote(attachment.name) + ",\"mediaType\":" + Json.quote(attachment.mediaType)
-                        + ",\"size\":" + attachment.size + "}");
+                boolean document = path.equals("/api/documents");
+                var bytes = readLimited(exchange, document ? AttachmentStore.MAX_DOCUMENT_BYTES : AttachmentStore.MAX_BYTES);
+                var attachment = document ? attachments.saveDocument(name, bytes) : attachments.save(name, bytes);
+                send(exchange, 201, "application/json; charset=UTF-8", attachmentJson(attachment));
                 return;
             }
             Map<String, String> form = readForm(exchange);
@@ -124,10 +142,16 @@ public final class NotebookServer {
         } catch (IllegalArgumentException exception) {
             sendError(exchange, 400, exception.getMessage());
         } catch (IOException exception) {
-            sendError(exchange, 500, "保存に失敗しました。データフォルダの空き容量や書き込み権限を確認してください。");
+            sendError(exchange, 500, "保存できませんでした。入力中の内容は残しています。空き容量や保存先に書き込めるかを確認し、もう一度お試しください。");
         } catch (Exception exception) {
             sendError(exchange, 500, "処理に失敗しました。");
         }
+    }
+
+    private static String attachmentJson(AttachmentStore.Attachment attachment) {
+        return "{\"id\":" + Json.quote(attachment.id) + ",\"name\":" + Json.quote(attachment.name)
+                + ",\"mediaType\":" + Json.quote(attachment.mediaType) + ",\"size\":" + attachment.size
+                + ",\"previewable\":" + DocumentFormats.canPreview(attachment.mediaType) + "}";
     }
 
     private static Note draftForTrash(NotebookService service, Map<String, String> form, AttachmentStore attachments, String id) throws IOException {
@@ -266,7 +290,7 @@ public final class NotebookServer {
     private static byte[] readLimited(HttpExchange exchange, int limit) throws IOException {
         try (var input = exchange.getRequestBody()) {
             byte[] bytes = input.readNBytes(limit + 1);
-            if (bytes.length > limit) throw new IllegalArgumentException("送信するデータが大きすぎます。");
+            if (bytes.length > limit) throw new IllegalArgumentException("送信する内容が大きすぎます。画像は10MB、資料は25MB以下にしてください。長いノートは分けて保存してください。");
             return bytes;
         }
     }
@@ -285,7 +309,7 @@ public final class NotebookServer {
             String heading = form.getOrDefault(prefix + "heading", ""), content = form.getOrDefault(prefix + "content", "");
             String attachmentId = blankToNull(form.get(prefix + "attachmentId"));
             if (id == null || !id.matches("[a-zA-Z0-9-]{1,80}") || !ids.add(id)
-                    || !java.util.List.of("text", "image", "url").contains(type == null ? "" : type)
+                    || !java.util.List.of("text", "image", "url", "document").contains(type == null ? "" : type)
                     || heading.length() > 200 || content.length() > 500_000)
                 throw new IllegalArgumentException("項目の形式が不正です。見出しは200文字以内にしてください。");
             if (id.startsWith("legacy-") && (!java.util.List.of("legacy-body", "legacy-memo", "legacy-reflection").contains(id) || !type.equals("text")))
@@ -297,11 +321,13 @@ public final class NotebookServer {
                         throw new IllegalArgumentException();
                 } catch (IllegalArgumentException exception) { throw new IllegalArgumentException("URLはhttp://またはhttps://から入力してください。"); }
             }
-            if (type.equals("image")) {
+            if (type.equals("image") || type.equals("document")) {
                 var attachment = attachments.find(attachmentId);
-                if (attachment == null) throw new IllegalArgumentException("画像が保存されていません。もう一度追加してください。");
+                if (attachment == null) throw new IllegalArgumentException("添付ファイルが見つかりません。もう一度ファイルを選んで追加してください。");
+                if (type.equals("image") != attachment.mediaType.startsWith("image/"))
+                    throw new IllegalArgumentException("画像と資料の種類が合いません。追加するボタンを選び直して、ファイルを追加してください。");
                 attachments.read(attachment);
-            } else if (attachmentId != null) throw new IllegalArgumentException("画像以外の項目に添付情報があります。");
+            } else if (attachmentId != null) throw new IllegalArgumentException("この項目にはファイルを付けられません。「画像ファイルを選ぶ」または「資料を追加」から追加してください。");
             blocks.add(new NoteBlock(id, type, heading, content, attachmentId));
         }
         return blocks;

@@ -109,11 +109,18 @@ function trashBlockPreview(block, entry) {
       }
     } catch { /* Stored text remains visible even for an unsupported address. */ }
     section.append(address);
+  } else if (block.type === "document") {
+    const file = entry.attachments.find(file => file.id === block.attachmentId);
+    if (file) section.append(documentFileView(block.attachmentId, file));
+    else section.append(trashElement("p", "trash-help", "資料の保存情報がありません。保存フォルダーとバックアップを確認してください。"));
   } else {
     section.append(trashElement("p", "trash-full-text", block.content || (block.type === "text" ? "（文章はありません）" : "この形式の本文プレビューにはまだ対応していません。")));
   }
   const file = entry.attachments.find(file => file.id === block.attachmentId);
-  if (file) section.append(trashElement("p", "trash-help", `${file.name} · ${file.mediaType} · ${sizeLabel(file.size)}`));
+  if (file && block.type !== "document") {
+    const format = file.name.includes(".") ? file.name.split(".").at(-1).toUpperCase() + "形式" : "添付ファイル";
+    section.append(trashElement("p", "trash-help", `${file.name} · ${format} · ${sizeLabel(file.size)}`));
+  }
   return section;
 }
 
@@ -159,6 +166,7 @@ function trashCardPreview(entry) {
   }
   const links = blocks.filter(block => block.type === "url");
   for (const link of links.slice(0, 2)) preview.append(trashBlockPreview(link, entry));
+  for (const document of blocks.filter(block => block.type === "document").slice(0, 3)) preview.append(trashBlockPreview(document, entry));
   const images = blocks.filter(block => block.type === "image");
   if (images.length) {
     const thumbnails = trashElement("div", "trash-thumbnails");
@@ -183,6 +191,8 @@ function renderTrashEntries() {
   const query = $("#trash-search").value.normalize("NFKC").toLocaleLowerCase("ja").trim().split(/\s+/).filter(Boolean);
   const type = $("#trash-type-filter").value;
   const matches = trashEntries.filter(entry => (type === "all" || trashEntryType(entry) === type) && query.every(word => trashSearchText(entry).includes(word)));
+  const direction = $("#trash-sort").value === "oldest" ? 1 : -1;
+  matches.sort((a, b) => direction * (a.deletedAt - b.deletedAt) || direction * (trashEntries.indexOf(a) - trashEntries.indexOf(b)));
   $("#trash-result-count").textContent = `表示 ${matches.length}件 ／ 全 ${trashEntries.length}件`;
   if (!trashEntries.length) { const empty = document.createElement("p"); empty.className = "trash-help"; empty.textContent = "ゴミ箱は空です。"; list.append(empty); }
   else if (!matches.length) list.append(trashElement("p", "trash-help", "条件に合う項目がありません。検索する言葉や種類を変えてください。"));
@@ -241,6 +251,7 @@ function setTrashSaving(saving) {
 $("#trash-button").addEventListener("click", openTrash);
 $("#trash-search").addEventListener("input", renderTrashEntries);
 $("#trash-type-filter").addEventListener("change", renderTrashEntries);
+$("#trash-sort").addEventListener("change", renderTrashEntries);
 $("#empty-trash-button").addEventListener("click", () => confirmPermanentDelete());
 $("#cancel-restore-trash").addEventListener("click", () => { if (!trashSaving) $("#restore-trash-dialog").close(); });
 $("#cancel-permanent-delete").addEventListener("click", () => { if (!trashSaving) $("#permanent-delete-dialog").close(); });

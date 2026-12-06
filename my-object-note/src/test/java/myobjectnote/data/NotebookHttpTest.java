@@ -164,6 +164,41 @@ public final class NotebookHttpTest {
                 check(get(client, port, "/api/trash").contains("\"entries\":[],\"bytes\":0"), "empty trash failed");
                 stop(process); process = start(project, port); waitForStartup(process, client, port, project);
                 check(get(client, port, "/api/trash").contains("\"entries\":[],\"bytes\":0"), "restart resurrected purged items");
+                byte[] pdfBytes = NotebookDocumentsTest.pdf();
+                var uploadedPdf = client.send(HttpRequest.newBuilder(uri(port, "/api/documents?name=lesson.pdf"))
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(pdfBytes)).build(), HttpResponse.BodyHandlers.ofString());
+                check(uploadedPdf.statusCode() == 201, "PDF upload failed: " + uploadedPdf.body());
+                String pdfId = id(uploadedPdf.body());
+                var pdfView = client.send(HttpRequest.newBuilder(uri(port, "/attachments/" + pdfId + "?view=1")).build(), HttpResponse.BodyHandlers.ofByteArray());
+                check(pdfView.statusCode() == 200 && pdfView.headers().firstValue("Content-Type").orElse("").equals("application/pdf")
+                        && pdfView.headers().firstValue("Content-Disposition").orElse("").startsWith("inline") && Arrays.equals(pdfView.body(), pdfBytes), "PDF preview failed");
+                var pdfDownload = client.send(HttpRequest.newBuilder(uri(port, "/attachments/" + pdfId + "?download=1")).build(), HttpResponse.BodyHandlers.ofByteArray());
+                check(pdfDownload.headers().firstValue("Content-Disposition").orElse("").startsWith("attachment") && Arrays.equals(pdfDownload.body(), pdfBytes), "PDF download changed bytes");
+                byte[] csv = "項目,値\nJava,100".getBytes(java.nio.charset.Charset.forName("windows-31j"));
+                var uploadedCsv = client.send(HttpRequest.newBuilder(uri(port, "/api/documents?name=table.csv"))
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(csv)).build(), HttpResponse.BodyHandlers.ofString());
+                check(uploadedCsv.statusCode() == 201, "CSV upload failed");
+                String csvId = id(uploadedCsv.body());
+                check(get(client, port, "/attachments/" + csvId + "?view=1").contains("項目,値"), "Shift-JIS browser preview failed");
+                var csvDownload = client.send(HttpRequest.newBuilder(uri(port, "/attachments/" + csvId + "?download=1")).build(), HttpResponse.BodyHandlers.ofByteArray());
+                check(Arrays.equals(csv, csvDownload.body()), "CSV download changed encoding");
+                var badUpload = client.send(HttpRequest.newBuilder(uri(port, "/api/documents?name=fake.pdf"))
+                        .POST(HttpRequest.BodyPublishers.ofString("MZ program")).build(), HttpResponse.BodyHandlers.ofString());
+                check(badUpload.statusCode() == 400, "disguised executable accepted");
+                String documentNote = id(post(client, port, "/api/notes", 201, "pageId", "other", "title", "資料のノート", "blockCount", "2",
+                        "block.0.id", "pdf", "block.0.type", "document", "block.0.heading", "授業の資料", "block.0.content", "lesson.pdf", "block.0.attachmentId", pdfId,
+                        "block.1.id", "csv", "block.1.type", "document", "block.1.heading", "成績の表", "block.1.content", "table.csv", "block.1.attachmentId", csvId));
+                check(get(client, port, "/api/attachments/" + pdfId).contains("\"previewable\":true"), "document metadata missing");
+                post(client, port, "/api/notes/update", 400, "id", documentNote, "pageId", "other", "blockCount", "1", "block.0.id", "bad", "block.0.type", "image", "block.0.attachmentId", pdfId);
+                post(client, port, "/api/notes/update", 200, "id", documentNote, "pageId", "root", "title", "Moved documents");
+                post(client, port, "/api/notes/update", 200, "id", documentNote, "pageId", "root", "title", "Moved documents", "blockCount", "1",
+                        "block.0.id", "csv", "block.0.type", "document", "block.0.heading", "成績の表", "block.0.content", "table.csv", "block.0.attachmentId", csvId);
+                String pdfTrash = disk(dataFolder).getTrash().stream().filter(entry -> entry.getRootId().equals("pdf")).findFirst().orElseThrow().getId();
+                check(get(client, port, "/api/trash").contains("lesson.pdf"), "trash lost document metadata");
+                stop(process); process = start(project, port); waitForStartup(process, client, port, project);
+                post(client, port, "/api/trash/restore", 200, "id", pdfTrash);
+                var restoredDocuments = disk(dataFolder).getNotes().stream().filter(n -> n.getId().equals(documentNote)).findFirst().orElseThrow();
+                check(restoredDocuments.getBlocks().get(0).getId().equals("pdf") && restoredDocuments.getBlocks().get(1).getId().equals("csv"), "document restore lost order");
             } finally { stop(process); }
         });
     }
