@@ -9,6 +9,8 @@ const moveNoteDialog = $("#move-note-dialog");
 let noteSaving = false;
 let pageSaving = false;
 let draggedPageId = null;
+let draggedNote = null;
+let noteOrderSaving = false;
 let toastTimer;
 
 async function api(path, values = null) {
@@ -149,11 +151,15 @@ function attachPageDrag(row, page) {
 
 // ページを編集欄などへ落としても、ドラッグ用のIDが文章に挿入されないようにする。
 document.addEventListener("dragover", (event) => {
+  if (draggedNote && !event.defaultPrevented) {
+    event.preventDefault(); event.dataTransfer.dropEffect = "none"; clearNoteDropHints();
+  }
   if (draggedPageId && !event.defaultPrevented) {
     event.preventDefault(); event.dataTransfer.dropEffect = "none"; clearPageDropHints();
   }
 });
 document.addEventListener("drop", (event) => {
+  if (draggedNote) { event.preventDefault(); draggedNote = null; clearNoteDropHints(); }
   if (draggedPageId) { event.preventDefault(); draggedPageId = null; clearPageDropHints(); }
 });
 
@@ -176,7 +182,7 @@ function renderHome() {
   }
   const recent = $("#recent-notes"); recent.replaceChildren();
   const matching = state.notes.filter((note) => filtered(note.title) || filtered(findPage(note.pageId)?.name || ""));
-  const recentNotes = matching.slice(0, 4);
+  const recentNotes = matching.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
   $("#recent-count").textContent = `${matching.length} 件`;
   if (!recentNotes.length) {
     const empty = document.createElement("p"); empty.className = "note-list-empty"; empty.textContent = state.query ? "検索結果はありません。" : "ノートはまだありません。ページを開いて最初のノートを書いてみましょう。"; recent.append(empty);
@@ -216,10 +222,58 @@ function renderPage() {
   }
   for (const note of notes) {
     const button = document.createElement("button"); button.type = "button"; button.className = `note-list-item${state.activeNoteId === note.id ? " selected" : ""}`;
+    button.dataset.noteId = note.id;
+    const handle = document.createElement("span"); handle.className = "note-drag-handle"; handle.textContent = "⠿";
+    handle.draggable = true; handle.title = "ドラッグして並び替え"; handle.setAttribute("aria-label", "ドラッグして並び替え");
+    handle.addEventListener("click", (event) => event.stopPropagation());
+    attachNoteDrag(button, handle, note);
     const title = document.createElement("strong"); title.textContent = note.title;
     const date = document.createElement("small"); date.textContent = `${formatDate(note.updatedAt)}　·　${noteExcerpt(note)}`;
-    button.append(title, date); button.addEventListener("click", () => selectNote(note.id)); list.append(button);
+    button.append(handle, title, date); button.addEventListener("click", () => selectNote(note.id)); list.append(button);
   }
+}
+
+function clearNoteDropHints() {
+  $("#note-list").querySelectorAll(".drop-before, .drop-after").forEach((row) => row.classList.remove("drop-before", "drop-after"));
+}
+
+function attachNoteDrag(row, handle, note) {
+  const canDrop = () => !noteOrderSaving && !noteSaving && draggedNote
+    && draggedNote.id !== note.id && draggedNote.pageId === note.pageId && state.activePageId === note.pageId;
+  const positionAt = (event) => event.clientY < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 ? "before" : "after";
+  handle.addEventListener("dragstart", (event) => {
+    if (noteSaving || noteOrderSaving || pageSaving) { event.preventDefault(); return; }
+    draggedNote = { id: note.id, pageId: note.pageId };
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", note.id);
+    row.classList.add("dragging");
+  });
+  row.addEventListener("dragover", (event) => {
+    clearNoteDropHints();
+    if (!canDrop()) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = "move";
+    row.classList.add(`drop-${positionAt(event)}`);
+  });
+  row.addEventListener("dragleave", (event) => {
+    if (!row.contains(event.relatedTarget)) row.classList.remove("drop-before", "drop-after");
+  });
+  row.addEventListener("drop", async (event) => {
+    if (!canDrop()) return;
+    event.preventDefault();
+    const id = draggedNote.id, position = positionAt(event);
+    draggedNote = null; clearNoteDropHints();
+    noteOrderSaving = true;
+    try {
+      const result = await api("/api/notes/reorder", { id, targetId: note.id, position });
+      // 順序だけを反映し、通信中の内容変更や編集中の文章は上書きしない。
+      const ranks = new Map(result.notes.map((entry, index) => [entry.id, index]));
+      state.notes.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
+      if (state.activePageId) renderPage();
+      showToast("ノートの順番を保存しました。");
+    } catch (error) { showToast(error.message); }
+    finally { noteOrderSaving = false; row.classList.remove("dragging"); }
+  });
+  handle.addEventListener("dragend", () => { draggedNote = null; row.classList.remove("dragging"); clearNoteDropHints(); });
 }
 
 function showEditor(note = null) {

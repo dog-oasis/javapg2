@@ -21,11 +21,48 @@ public final class SqliteNotebookRepositoryTest {
         s -> s.addNote("child", "new note", "body", "memo", "reflection"),
         s -> s.updateNote("note", "other", "updated", "new body", "new memo", "new reflection"),
         s -> s.deleteNote("note"),
-        s -> s.reorderPage("other", "root", "before")
+        s -> s.reorderPage("other", "root", "before"),
+        s -> s.reorderNote(s.getNotesInListOrder().get(3).getId(), "note", "before")
     };
-    private static final String[] NAMES = {"addPage", "renamePage", "deletePage+descendants", "addNote", "updateNote+move", "deleteNote", "reorderPage"};
+    private static final String[] NAMES = {"addPage", "renamePage", "deletePage+descendants", "addNote", "updateNote+move", "deleteNote", "reorderPage", "reorderNote"};
 
     public static void main(String[] args) throws Exception {
+        test("note order / up and down / append / content / recent / restart / invalid and no-op", folder -> {
+            SqliteNotebookRepository repository = NotebookMigrator.open(folder);
+            repository.save(seed());
+            NotebookService service = new NotebookService(repository);
+            String second = service.addNote("child", "second", "body", "memo", "reflection").getId();
+            String third = service.addNote("child", "third", "", "", "").getId();
+            var original = service.getNotes();
+            var originalPages = service.getPages();
+            check(noteIds(service, "child").equals(Arrays.asList("note", second, third)), "new notes not appended");
+            service.reorderNote(third, "note", "before");
+            check(noteIds(service, "child").equals(Arrays.asList(third, "note", second)), "upward reorder failed");
+            service.reorderNote(third, second, "after");
+            check(noteIds(service, "child").equals(Arrays.asList("note", second, third)), "downward reorder failed");
+            service.reorderNote(second, "note", "before");
+            var current = service.getNotes();
+            for (int i = 1; i < current.size(); i++) check(current.get(i - 1).getUpdatedAt() >= current.get(i).getUpdatedAt(), "recent order changed");
+            original.sort(java.util.Comparator.comparing(Note::getId));
+            current.sort(java.util.Comparator.comparing(Note::getId));
+            NotebookValidation.requireSame(new NotebookData(originalPages, original), new NotebookData(service.getPages(), current));
+            var reopened = new NotebookService(NotebookMigrator.open(folder));
+            check(noteIds(reopened, "child").equals(Arrays.asList(second, "note", third)), "restart lost order");
+            String last = reopened.addNote("child", "last", "", "", "").getId();
+            check(noteIds(reopened, "child").equals(Arrays.asList(second, "note", third, last)), "append after restart failed");
+            NotebookData before = disk(folder);
+            for (String[] args2 : Arrays.asList(new String[]{"note", "othernote", "before"},
+                    new String[]{"missing", "note", "after"}, new String[]{"note", second, "wrong"})) {
+                boolean rejected = false;
+                try { reopened.reorderNote(args2[0], args2[1], args2[2]); }
+                catch (IllegalArgumentException | NotebookService.NotFoundException expected) { rejected = true; }
+                check(rejected, "invalid note reorder accepted");
+            }
+            sql(folder, "CREATE TRIGGER no_save BEFORE UPDATE ON app_meta BEGIN SELECT RAISE(ABORT,'no-op must not save'); END");
+            reopened.reorderNote("note", "note", "before");
+            reopened.reorderNote(second, "note", "before");
+            NotebookValidation.requireSame(before, disk(folder));
+        });
         for (int i = 0; i < CHANGES.length; i++) {
             final int operation = i;
             test("SQL rollback / retry / reload " + NAMES[i], folder -> failureAndRetry(folder, operation, "trigger"));
@@ -159,6 +196,8 @@ public final class SqliteNotebookRepositoryTest {
         SqliteNotebookRepository repository = NotebookMigrator.open(folder);
         repository.save(seed());
         NotebookService service = new NotebookService(repository);
+        if (operation == 7) service.addNote("child", "second", "body", "memo", "reflection");
+        var beforeOrder = service.getNotesInListOrder();
         var before = snapshot(service);
         NotebookData savedBefore = disk(folder);
         Connection blocker = null;
@@ -179,6 +218,7 @@ public final class SqliteNotebookRepositoryTest {
             }
             fails(() -> CHANGES[operation].run(service));
             check(before.equals(snapshot(service)), "memory changed after failed save");
+            check(beforeOrder.equals(service.getNotesInListOrder()), "note order changed after failed save");
             // ロック解除後に別接続で読み直して、DBの全項目を比較する。
         } finally {
             if (blocker != null) { blocker.rollback(); blocker.close(); }
@@ -193,7 +233,7 @@ public final class SqliteNotebookRepositoryTest {
 
     private static void verifySuccess(NotebookService service, int operation) {
         check(service.getPages().size() == (operation == 0 ? 5 : operation == 2 ? 1 : 4), "wrong page count after retry");
-        check(service.getNotes().size() == (operation == 3 ? 4 : operation == 5 ? 2 : operation == 2 ? 1 : 3), "wrong note count after retry");
+        check(service.getNotes().size() == (operation == 3 || operation == 7 ? 4 : operation == 5 ? 2 : operation == 2 ? 1 : 3), "wrong note count after retry");
         if (operation == 0) check(service.getPages().stream().anyMatch(p -> p.getName().equals("new page") && "child".equals(p.getParentId())), "page not added");
         if (operation == 1) check(service.getPages().stream().anyMatch(p -> p.getId().equals("child") && p.getName().equals("renamed")), "page not renamed");
         if (operation == 2) {
@@ -209,6 +249,13 @@ public final class SqliteNotebookRepositoryTest {
         }
         if (operation == 5) check(service.getNotes().stream().noneMatch(n -> n.getId().equals("note")), "note not deleted");
         if (operation == 6) check(siblingIds(service, null).equals(Arrays.asList("other", "root")), "order not saved after retry");
+        if (operation == 7) check(service.getNotesInListOrder().get(0).getTitle().equals("second"), "note order not saved after retry");
+    }
+
+    private static List<String> noteIds(NotebookService service, String pageId) {
+        List<String> ids = new ArrayList<>();
+        for (Note note : service.getNotesInListOrder()) if (note.getPageId().equals(pageId)) ids.add(note.getId());
+        return ids;
     }
 
     private static List<String> siblingIds(NotebookService service, String parent) {

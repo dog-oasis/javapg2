@@ -80,12 +80,13 @@ def port():
         return probe.getsockname()[1]
 
 
-def drag_page(client, source, target, position, allowed=True):
+def drag_page(client, source, target, position, allowed=True, note=False):
     """Drag using browser mouse input, including the native HTML drag events."""
     client.events.clear()
     client.call("Input.setInterceptDrags", {"enabled": True})
-    start = client.js("(()=>{const r=document.querySelector('[data-page-id=\"" + source + "\"] .tree-page-name').getBoundingClientRect();return {x:r.left+30,y:r.top+r.height/2}})()")
-    target_selector = target if target.startswith("#") else '[data-page-id="' + target + '"]'
+    start_selector = ('[data-note-id="' + source + '"] .note-drag-handle') if note else ('[data-page-id="' + source + '"] .tree-page-name')
+    start = client.js("(()=>{const r=document.querySelector(" + json.dumps(start_selector) + ").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
+    target_selector = target if target.startswith("#") else ('[data-note-id="' if note else '[data-page-id="') + target + '"]'
     end = client.js("(()=>{const r=document.querySelector(" + json.dumps(target_selector) + ").getBoundingClientRect();return {x:r.left+65,y:" + ("r.top+3" if position == "before" else "r.bottom-3") + "}})()")
     client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", **start})
     client.call("Input.dispatchMouseEvent", {"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, **start})
@@ -100,11 +101,14 @@ def drag_page(client, source, target, position, allowed=True):
     for kind in ["dragEnter", "dragOver"]:
         client.call("Input.dispatchDragEvent", {"type": kind, "data": drag_data, **end})
     hint = client.js("document.querySelector(" + json.dumps(target_selector) + ").classList.contains('drop-" + position + "')")
+    if note and allowed:
+        pseudo = '::before' if position == 'before' else '::after'
+        assert client.js("getComputedStyle(document.querySelector(" + json.dumps(target_selector) + ")," + json.dumps(pseudo) + ").backgroundColor") == 'rgb(99, 139, 96)'
     client.call("Input.dispatchDragEvent", {"type": "drop", "data": drag_data, **end})
     client.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, **end})
     client.call("Input.setInterceptDrags", {"enabled": False})
     assert hint == allowed, "incorrect drop hint / cross-level rejection"
-    client.wait("!pageSaving && draggedPageId === null")
+    client.wait("!noteOrderSaving && draggedNote === null" if note else "!pageSaving && draggedPageId === null")
 
 
 def stop(process):
@@ -266,6 +270,61 @@ def main():
                     assert connection.execute("SELECT id,parent_id FROM pages ORDER BY id").fetchall() == original_parents
                     assert connection.execute("SELECT * FROM notes").fetchall() == original_notes
                 print("PASS browser: failed order rolls back DOM/DB, retry and reload persist, notes and parents unchanged")
+                ids = client.js("(async()=>{const ids=[]; for(const title of ['Second','Third']) {const n=await api('/api/notes',{pageId:'deep',title,body:'Saved body',memo:'Saved memo',reflection:'Saved reflection'});state.notes.push(n);ids.push(n.id)} openPage('deep');selectNote('note');return ids})()")
+                second, third = ids
+                client.js(fill)
+                editor_before = client.js("JSON.stringify(editorValues('deep'))")
+                order = lambda: client.js("notesForPage('deep').map(n=>n.id)")
+                with closing(sqlite3.connect(database)) as connection:
+                    saved_contents = connection.execute("SELECT id,page_id,title,body,memo,reflection,updated_at FROM notes ORDER BY id").fetchall()
+                client.js("renderHome()")
+                recent_before = client.js("$('#recent-notes').textContent")
+                drag_page(client, third, 'note', 'before', note=True)
+                assert order() == [third, 'note', second]
+                assert client.js("JSON.stringify(editorValues('deep'))") == editor_before
+                assert client.js("state.activeNoteId") == 'note'
+                drag_page(client, third, second, 'after', note=True)
+                assert order() == ['note', second, third]
+                drag_page(client, 'note', '#note-body', 'before', allowed=False, note=True)
+                assert client.js("JSON.stringify(editorValues('deep'))") == editor_before
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    before_notes = connection.execute("SELECT * FROM notes ORDER BY list_order").fetchall()
+                    connection.execute("CREATE TRIGGER fail_note_order BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END")
+                drag_page(client, third, 'note', 'before', note=True)
+                assert order() == ['note', second, third]
+                assert client.js("JSON.stringify(editorValues('deep'))") == editor_before
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    assert connection.execute("SELECT * FROM notes ORDER BY list_order").fetchall() == before_notes
+                    connection.execute("DROP TRIGGER fail_note_order")
+                drag_page(client, third, 'note', 'before', note=True)
+                client.js("renderHome()")
+                assert client.js("$('#recent-notes').textContent") == recent_before
+                assert client.js("JSON.stringify(editorValues('deep'))") == editor_before
+                # 新規ノートの未保存文章も並び替えで失わない。
+                client.js("startNewNote(); $('#note-body').value='Unsaved new draft'")
+                drag_page(client, second, third, 'before', note=True)
+                assert order() == [second, third, 'note']
+                assert client.js("state.activeNoteId==='draft' && $('#note-body').value==='Unsaved new draft'")
+                with closing(sqlite3.connect(database)) as connection:
+                    assert connection.execute("SELECT id,page_id,title,body,memo,reflection,updated_at FROM notes ORDER BY id").fetchall() == saved_contents
+                print("PASS browser: native note handle drag up/down, green hints, editor/draft retained, recent unchanged, SQL failure rollback and retry")
+                stop(server)
+                server = subprocess.Popen(command, cwd=project, stdout=log, stderr=log, **flags)
+                deadline = time.monotonic() + 60
+                while True:
+                    try:
+                        with urllib.request.urlopen(url + '/api/bootstrap', timeout=1):
+                            break
+                    except OSError:
+                        assert time.monotonic() < deadline and server.poll() is None, 'Restart failed'
+                        time.sleep(.1)
+                client.call('Page.reload')
+                client.wait("typeof state !== 'undefined' && state.notes.length===3")
+                client.js("openPage('deep')")
+                assert order() == [second, third, 'note']
+                last = client.js("(async()=>{const n=await api('/api/notes',{pageId:'deep',title:'Last'});state.notes.push(n);renderPage();return n.id})()")
+                assert order() == [second, third, 'note', last]
+                print("PASS browser: actual server restart preserves note order; new note appends last")
             finally:
                 if client:
                     client.close()

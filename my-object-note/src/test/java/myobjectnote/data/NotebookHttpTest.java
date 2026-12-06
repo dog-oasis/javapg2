@@ -51,6 +51,24 @@ public final class NotebookHttpTest {
                 String child = id(post(client, port, "/api/pages", 201, "name", "child", "parentId", page));
                 post(client, port, "/api/pages/rename", 200, "id", page, "name", "renamed via HTTP");
                 String note = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想"));
+                String secondNote = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "second HTTP note"));
+                String noteOrderBefore = get(client, port, "/api/bootstrap");
+                post(client, port, "/api/notes/reorder", 400, "id", note, "targetId", "othernote", "position", "before");
+                post(client, port, "/api/notes/reorder", 404, "id", "missing", "targetId", note, "position", "before");
+                post(client, port, "/api/notes/reorder", 400, "id", secondNote, "targetId", note, "position", "wrong");
+                check(noteOrderBefore.equals(get(client, port, "/api/bootstrap")), "invalid note reorder changed data");
+                sql(dataFolder, "CREATE TRIGGER note_order_fail BEFORE UPDATE ON app_meta WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test'); END");
+                post(client, port, "/api/notes/reorder", 500, "id", secondNote, "targetId", note, "position", "before");
+                check(noteOrderBefore.equals(get(client, port, "/api/bootstrap")), "failed note reorder changed order");
+                sql(dataFolder, "DROP TRIGGER note_order_fail");
+                post(client, port, "/api/notes/reorder", 200, "id", secondNote, "targetId", note, "position", "before");
+                check(disk(dataFolder).getNotes().stream().filter(n -> n.getPageId().equals(child)).findFirst().orElseThrow().getId().equals(secondNote), "HTTP note order not persisted");
+                String reordered = get(client, port, "/api/bootstrap");
+                stop(process);
+                process = start(project, port);
+                waitForStartup(process, client, port, project);
+                check(reordered.equals(get(client, port, "/api/bootstrap")), "restart lost note order");
+                post(client, port, "/api/notes/delete", 200, "id", secondNote);
                 // 同じIDの所属先を変更する。別ページ・孫ページも選べ、内容と件数を保つ。
                 int noteCount = disk(dataFolder).getNotes().size();
                 for (String destination : Arrays.asList("other", "grandchild", child)) {

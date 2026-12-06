@@ -67,6 +67,10 @@ public final class NotebookServer {
                     send(exchange, 200, "application/json; charset=UTF-8", noteJson(note));
                     return;
                 }
+                case "/api/notes/reorder":
+                    service.reorderNote(form.get("id"), form.get("targetId"), form.get("position"));
+                    send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
+                    return;
                 case "/api/notes/delete":
                     service.deleteNote(form.get("id"));
                     send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
@@ -132,7 +136,7 @@ public final class NotebookServer {
         }
         json.append("],\"notes\":[");
         first = true;
-        for (Note note : service.getNotes()) {
+        for (Note note : service.getNotesInListOrder()) {
             if (!first) json.append(',');
             json.append(noteJson(note));
             first = false;

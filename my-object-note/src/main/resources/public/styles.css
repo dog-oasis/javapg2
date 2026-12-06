@@ -134,6 +134,13 @@ kbd { flex: none; border: 1px solid #ebe6e0; border-radius: 4px; padding: 2px 4p
 .note-list-item { width: 100%; padding: 10px 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; }
 .note-list-item:hover { background: #f6f0e9; }
 .note-list-item.selected { border-color: #ecd9d5; background: #f8eeea; }
+.note-list-item { position: relative; padding-right: 29px; }
+.note-drag-handle { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); padding: 6px 3px; color: #899985; font-size: 18px; cursor: grab; user-select: none; }
+.note-drag-handle:active { cursor: grabbing; }
+.note-list-item.dragging { opacity: .5; }
+.note-list-item.drop-before::before, .note-list-item.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: #638b60; pointer-events: none; }
+.note-list-item.drop-before::before { top: -3px; }
+.note-list-item.drop-after::after { bottom: -3px; }
 .note-list-item strong { display: block; overflow: hidden; color: #635b58; font-size: 10px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .note-list-item small { display: block; margin-top: 6px; color: #aaa19c; font-size: 9px; }
 .note-list-empty { padding: 20px 9px; color: #aaa19c; font-size: 10px; line-height: 1.8; }

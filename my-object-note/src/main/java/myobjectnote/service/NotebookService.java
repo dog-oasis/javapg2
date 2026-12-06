@@ -40,6 +40,28 @@ public final class NotebookService {
         return result;
     }
 
+    public synchronized List<Note> getNotesInListOrder() { return new ArrayList<>(notes); }
+
+    /** 同じページのノートが占める位置だけを入れ替え、内容と更新日時は変えない。 */
+    public synchronized void reorderNote(String id, String targetId, String position) throws IOException {
+        if (!"before".equals(position) && !"after".equals(position)) throw new IllegalArgumentException("並び替え位置が不正です。");
+        int from = noteIndex(id), to = noteIndex(targetId);
+        if (from < 0 || to < 0) throw new NotFoundException("ノートが見つかりません。");
+        Note moving = notes.get(from), target = notes.get(to);
+        if (!moving.getPageId().equals(target.getPageId())) throw new IllegalArgumentException("同じページ内で並び替えてください。");
+        if (from == to) return;
+        List<Note> siblings = new ArrayList<>();
+        for (Note note : notes) if (note.getPageId().equals(moving.getPageId())) siblings.add(note);
+        siblings.remove(moving);
+        siblings.add(siblings.indexOf(target) + (position.equals("after") ? 1 : 0), moving);
+        List<Note> nextNotes = new ArrayList<>(notes);
+        int index = 0;
+        for (int i = 0; i < nextNotes.size(); i++) {
+            if (nextNotes.get(i).getPageId().equals(moving.getPageId())) nextNotes.set(i, siblings.get(index++));
+        }
+        if (!nextNotes.equals(notes)) persist(pages, nextNotes);
+    }
+
     public synchronized Page addPage(String name, String parentId) throws IOException {
         String cleanName = requireText(name, "ページ名");
         if (parentId != null && findPage(parentId) == null) throw new IllegalArgumentException("親ページが見つかりません。");
