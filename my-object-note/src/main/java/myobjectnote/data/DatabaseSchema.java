@@ -24,7 +24,8 @@ public final class DatabaseSchema {
             sql.executeUpdate("CREATE TABLE app_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)");
             sql.executeUpdate("INSERT INTO app_meta VALUES ('initialized', '0'), ('revision', '0')");
             sql.executeUpdate("PRAGMA application_id = " + APPLICATION_ID);
-            sql.executeUpdate("PRAGMA user_version = 1");
+            createBlocks(connection);
+            sql.executeUpdate("PRAGMA user_version = 2");
         }
     }
 
@@ -34,8 +35,22 @@ public final class DatabaseSchema {
                 if (!rows.next() || rows.getInt(1) != APPLICATION_ID) throw new SQLException("My Object NoteのDBではありません。上書きせず停止します。");
             }
             try (ResultSet rows = sql.executeQuery("PRAGMA user_version")) {
-                if (!rows.next() || rows.getInt(1) != 1) throw new SQLException("未対応のDBバージョンです。");
+                if (!rows.next() || rows.getInt(1) != 2) throw new SQLException("未対応のDBバージョンです。");
             }
+        }
+    }
+
+    static void createBlocks(Connection connection) throws SQLException {
+        try (Statement sql = connection.createStatement()) {
+            sql.executeUpdate("ALTER TABLE notes ADD COLUMN blocks_initialized INTEGER NOT NULL DEFAULT 0 CHECK(blocks_initialized IN (0,1))");
+            sql.executeUpdate("CREATE TABLE attachments (id TEXT PRIMARY KEY NOT NULL, original_name TEXT NOT NULL, "
+                    + "stored_name TEXT UNIQUE NOT NULL, media_type TEXT NOT NULL, byte_size INTEGER NOT NULL CHECK(byte_size > 0), "
+                    + "sha256 TEXT NOT NULL, created_at INTEGER NOT NULL)");
+            sql.executeUpdate("CREATE TABLE note_blocks (note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE, "
+                    + "id TEXT NOT NULL, type TEXT NOT NULL, heading TEXT NOT NULL, content TEXT NOT NULL, "
+                    + "attachment_id TEXT REFERENCES attachments(id), list_order INTEGER NOT NULL CHECK(list_order >= 0), "
+                    + "PRIMARY KEY(note_id,id))");
+            sql.executeUpdate("CREATE INDEX blocks_note ON note_blocks(note_id,list_order)");
         }
     }
 

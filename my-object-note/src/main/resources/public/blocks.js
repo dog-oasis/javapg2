@@ -1,0 +1,227 @@
+// 下書きは画面移動でも保持する。画像本体はアップロード後も不変にし、ノート保存とは分ける。
+let editorBlocks = [];
+let editorKey = null;
+let editorBaseline = "";
+let activeImageUploads = 0;
+let draggedBlockId = null;
+const blockDrafts = new Map();
+const blockElement = (selector) => document.querySelector(selector);
+const draftKey = () => state.activeNoteId === "draft" ? `draft:${state.activePageId}` : state.activeNoteId;
+
+function syncBlockInputs() {
+  for (const row of blockElement("#block-list").children) {
+    const block = editorBlocks.find((item) => item.id === row.dataset.blockId);
+    if (!block) continue;
+    block.heading = row.querySelector(".block-heading").value;
+    const content = row.querySelector(".block-content");
+    if (content) block.content = content.value;
+  }
+}
+
+function rememberBlockDraft() {
+  if (!editorKey) return;
+  syncBlockInputs();
+  const draft = { title: blockElement("#note-title").value, blocks: structuredClone(editorBlocks) };
+  if (JSON.stringify(draft) === editorBaseline) blockDrafts.delete(editorKey);
+  else blockDrafts.set(editorKey, { ...draft, baseline: editorBaseline });
+  const note = state.notes.find((entry) => entry.id === editorKey);
+  blockElement("#editing-status").textContent = blockDrafts.has(editorKey) ? "未保存の変更があります" : note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
+}
+
+function closeBlockEditor() { rememberBlockDraft(); editorKey = null; }
+function acceptBlockSave() { blockDrafts.delete(editorKey); editorKey = null; }
+
+function showBlockEditor(note) {
+  rememberBlockDraft();
+  editorKey = draftKey();
+  const defaults = note?.blocksInitialized ? structuredClone(note.blocks) : [
+    { id: "legacy-body", type: "text", heading: "本文", content: note?.body || "", attachmentId: null },
+    { id: "legacy-memo", type: "text", heading: "メモ", content: note?.memo || "", attachmentId: null },
+    { id: "legacy-reflection", type: "text", heading: "感想・ふりかえり", content: note?.reflection || "", attachmentId: null }
+  ];
+  const draft = blockDrafts.get(editorKey);
+  editorBaseline = draft?.baseline || JSON.stringify({ title: note?.title || "", blocks: defaults });
+  editorBlocks = draft ? structuredClone(draft.blocks) : defaults;
+  blockElement("#note-title").value = draft ? draft.title : note?.title || "";
+  blockElement("#block-error").classList.add("hidden");
+  renderBlocks();
+}
+
+function blockValues() {
+  syncBlockInputs();
+  const values = { blockCount: editorBlocks.length };
+  editorBlocks.forEach((block, index) => {
+    for (const key of ["id", "type", "heading", "content", "attachmentId"]) values[`block.${index}.${key}`] = block[key] || "";
+  });
+  return values;
+}
+
+function blockError(message) {
+  const error = blockElement("#block-error");
+  error.textContent = message; error.classList.remove("hidden");
+}
+
+function addBlock(type, extra = {}) {
+  if (noteSaving) return;
+  syncBlockInputs();
+  if (editorBlocks.length >= 200) { blockError("項目は200個まで追加できます。"); return; }
+  const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "URL"}[type], content: "", attachmentId: null, ...extra };
+  editorBlocks.push(block); renderBlocks(); rememberBlockDraft();
+  return block;
+}
+
+function moveBlock(id, targetId, after) {
+  if (noteSaving || id === targetId) return;
+  syncBlockInputs();
+  const from = editorBlocks.findIndex((block) => block.id === id);
+  if (from < 0 || !editorBlocks.some((block) => block.id === targetId)) return;
+  const [block] = editorBlocks.splice(from, 1);
+  editorBlocks.splice(editorBlocks.findIndex((item) => item.id === targetId) + (after ? 1 : 0), 0, block);
+  renderBlocks(); rememberBlockDraft();
+}
+
+function renderBlocks() {
+  const list = blockElement("#block-list"); list.replaceChildren();
+  for (const [index, block] of editorBlocks.entries()) {
+    const row = document.createElement("section"); row.className = "note-block"; row.dataset.blockId = block.id;
+    const toolbar = document.createElement("div"); toolbar.className = "block-toolbar";
+    const handle = document.createElement("span"); handle.className = "block-drag-handle"; handle.textContent = "⠿"; handle.draggable = true; handle.title = "ドラッグして並び替え";
+    handle.addEventListener("dragstart", (event) => {
+      if (noteSaving) { event.preventDefault(); return; }
+      draggedBlockId = block.id; event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-my-object-note-block", block.id); row.classList.add("dragging");
+    });
+    handle.addEventListener("dragend", () => { draggedBlockId = null; row.classList.remove("dragging"); clearBlockHints(); });
+    const heading = document.createElement("input"); heading.className = "block-heading"; heading.value = block.heading; heading.maxLength = 200;
+    heading.setAttribute("aria-label", "項目の見出し"); heading.placeholder = "見出し";
+    toolbar.append(handle, heading);
+    for (const [label, title, action, disabled] of [
+      ["↑", "項目を上へ", () => moveBlock(block.id, editorBlocks[index - 1]?.id, false), index === 0],
+      ["↓", "項目を下へ", () => moveBlock(block.id, editorBlocks[index + 1]?.id, true), index === editorBlocks.length - 1],
+      ["×", "項目を削除", () => {
+        if (!window.confirm(`「${heading.value || "この項目"}」を削除しますか？ 保存するまでは元の保存内容が残ります。`)) return;
+        syncBlockInputs(); editorBlocks = editorBlocks.filter((item) => item.id !== block.id); renderBlocks(); rememberBlockDraft();
+      }, false]
+    ]) {
+      const button = document.createElement("button"); button.type = "button"; button.className = "block-action"; button.textContent = label;
+      button.title = title; button.setAttribute("aria-label", title); button.disabled = disabled || noteSaving;
+      button.addEventListener("click", action); toolbar.append(button);
+    }
+    row.append(toolbar);
+    if (block.type === "text" || block.type === "url") {
+      const input = document.createElement(block.type === "text" ? "textarea" : "input");
+      input.className = "block-content" + (block.id === "legacy-body" ? " body-input" : "");
+      if (block.id.startsWith("legacy-")) input.id = "note-" + block.id.substring(7);
+      input.value = block.content; input.setAttribute("aria-label", block.heading || "内容");
+      if (block.type === "url") { input.type = "url"; input.placeholder = "https://example.com"; }
+      else input.placeholder = "自由に文章を書いてください";
+      row.append(input);
+      if (block.type === "url") {
+        const link = document.createElement("a"); link.textContent = "リンクを開く ↗"; link.target = "_blank"; link.rel = "noopener noreferrer";
+        const update = () => {
+          try { const url = new URL(input.value); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); link.href = url.href; link.classList.remove("hidden"); }
+          catch { link.removeAttribute("href"); link.classList.add("hidden"); }
+        };
+        input.addEventListener("input", update); update(); row.append(link);
+      }
+    } else if (block.type === "image") {
+      const preview = document.createElement("button"); preview.type = "button"; preview.className = "block-image-button"; preview.title = "画像を拡大";
+      const image = document.createElement("img"); image.src = `/attachments/${encodeURIComponent(block.attachmentId)}`; image.alt = block.heading || "追加した画像";
+      image.addEventListener("error", () => { blockError("画像を表示できません。data/attachments/ のファイルを確認してください。"); });
+      preview.append(image);
+      preview.addEventListener("click", () => {
+        const full = blockElement("#image-preview"); full.src = image.src; full.alt = heading.value || "画像";
+        blockElement("#image-preview-dialog").showModal();
+      });
+      row.append(preview);
+    }
+    const positionAt = (event) => event.clientY >= row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2;
+    row.addEventListener("dragover", (event) => {
+      if (!draggedBlockId || noteSaving || draggedBlockId === block.id) return;
+      event.preventDefault(); event.dataTransfer.dropEffect = "move"; clearBlockHints();
+      row.classList.add(positionAt(event) ? "block-drop-after" : "block-drop-before");
+    });
+    row.addEventListener("dragleave", (event) => { if (!row.contains(event.relatedTarget)) row.classList.remove("block-drop-before", "block-drop-after"); });
+    row.addEventListener("drop", (event) => {
+      if (!draggedBlockId) return;
+      event.preventDefault(); const id = draggedBlockId; draggedBlockId = null;
+      moveBlock(id, block.id, positionAt(event)); clearBlockHints();
+    });
+    list.append(row);
+  }
+}
+
+function clearBlockHints() {
+  document.querySelectorAll(".block-drop-before, .block-drop-after").forEach((row) => row.classList.remove("block-drop-before", "block-drop-after"));
+}
+
+async function uploadImages(files) {
+  if (noteSaving || !editorKey || !files.length) return;
+  const key = editorKey;
+  activeImageUploads++;
+  blockElement("#image-upload-status").textContent = "画像を追加しています…";
+  blockElement('#note-form button[type="submit"]').disabled = true;
+  try {
+    for (const file of files) {
+      if (editorBlocks.length >= 200) throw new Error("項目は200個まで追加できます。");
+      if (file.size > 10 * 1024 * 1024) throw new Error("画像は1枚10MB以下で追加してください。");
+      if (!["image/png", "image/jpeg", "image/gif"].includes(file.type)) throw new Error("PNG・JPEG・GIFの画像を選んでください。");
+      const response = await fetch(`/api/attachments?name=${encodeURIComponent(file.name || "スクリーンショット.png")}`, {
+        method: "POST", headers: { "Content-Type": file.type }, body: file
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "画像を保存できませんでした。");
+      if (editorKey !== key) throw new Error("編集先が変わりました。もう一度画像を追加してください。");
+      addBlock("image", { heading: file.name || "スクリーンショット", attachmentId: result.id });
+    }
+    blockElement("#image-upload-status").textContent = "画像を追加しました。「保存する」でノートに保存できます。";
+  } catch (error) { blockError(error.message); }
+  finally {
+    activeImageUploads--;
+    if (!activeImageUploads) blockElement('#note-form button[type="submit"]').disabled = noteSaving;
+  }
+}
+
+function editorBusy() {
+  if (!noteSaving && !activeImageUploads) return false;
+  showToast("保存・画像の追加が終わるまでお待ちください。"); return true;
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const form = blockElement("#note-form");
+  form.addEventListener("input", rememberBlockDraft);
+  blockElement("#add-text-block").addEventListener("click", () => addBlock("text"));
+  blockElement("#add-url-block").addEventListener("click", () => addBlock("url"));
+  blockElement("#add-image-block").addEventListener("click", () => blockElement("#image-file-input").click());
+  blockElement("#image-file-input").addEventListener("change", (event) => { uploadImages([...event.target.files]); event.target.value = ""; });
+  form.addEventListener("paste", (event) => {
+    const images = [...(event.clipboardData?.items || [])].filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile()).filter(Boolean);
+    if (!images.length) return; // 通常の文章の貼り付けはブラウザーに任せる。
+    event.preventDefault(); uploadImages(images);
+  });
+  form.addEventListener("dragover", (event) => {
+    if (![...event.dataTransfer.types].includes("Files")) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = "copy"; form.classList.add("image-drop-active");
+  });
+  form.addEventListener("dragleave", (event) => { if (!form.contains(event.relatedTarget)) form.classList.remove("image-drop-active"); });
+  form.addEventListener("drop", (event) => {
+    form.classList.remove("image-drop-active");
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault(); uploadImages([...event.dataTransfer.files]);
+  });
+  // 項目のIDや外部ファイルが編集欄へ文字として入るのを防ぐ。
+  document.addEventListener("dragover", (event) => {
+    if (draggedBlockId && !event.defaultPrevented) { event.preventDefault(); event.dataTransfer.dropEffect = "none"; clearBlockHints(); }
+    if ([...event.dataTransfer.types].includes("Files")) event.preventDefault();
+  });
+  document.addEventListener("drop", (event) => {
+    if (draggedBlockId) { event.preventDefault(); draggedBlockId = null; clearBlockHints(); }
+    if (event.dataTransfer.files.length) event.preventDefault();
+  });
+  blockElement("#close-image-preview").addEventListener("click", () => blockElement("#image-preview-dialog").close());
+  window.addEventListener("beforeunload", (event) => {
+    rememberBlockDraft();
+    if (blockDrafts.size || noteSaving || activeImageUploads) { event.preventDefault(); event.returnValue = ""; }
+  });
+});

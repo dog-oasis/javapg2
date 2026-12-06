@@ -36,6 +36,7 @@ public final class NotebookMigrator {
     private static SqliteNotebookRepository openLocked(Path directory) throws IOException {
         Path database = directory.resolve("notebook.db");
         if (Files.exists(database)) {
+            upgradeBlocks(database);
             SqliteNotebookRepository repository = new SqliteNotebookRepository(database);
             repository.load(); // 破損・未知のDBなら停止。TSVで上書きしない。
             return repository;
@@ -71,6 +72,64 @@ public final class NotebookMigrator {
         NotebookValidation.requireSame(data, repository.load());
         if (backup != null) System.out.println("TSVのバックアップとSQLiteへの移行が完了しました: " + backup);
         return repository;
+    }
+
+    /** v1は整合性検査とSQLite自身による一貫したバックアップ後、1トランザクションで拡張する。 */
+    private static void upgradeBlocks(Path database) throws IOException {
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.resetOpenMode(org.sqlite.SQLiteOpenMode.CREATE);
+        config.enforceForeignKeys(true);
+        config.setBusyTimeout(1500);
+        try (java.sql.Connection connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties());
+             java.sql.Statement sql = connection.createStatement()) {
+            int version;
+            try (java.sql.ResultSet rows = sql.executeQuery("PRAGMA user_version")) { version = rows.getInt(1); }
+            if (version != 1) return; // 現行・未知のDBの検査は通常のloadに任せる。
+            try (java.sql.ResultSet rows = sql.executeQuery("PRAGMA application_id")) {
+                if (rows.getInt(1) != 1297043028) throw new IOException("My Object NoteのDBではありません。");
+            }
+            DatabaseSchema.checkIntegrity(connection);
+            try (java.sql.ResultSet rows = sql.executeQuery("SELECT value FROM app_meta WHERE key='initialized'")) {
+                if (!rows.next() || !(rows.getString(1).equals("0") || rows.getString(1).equals("1"))) throw new IOException("DBの初期化状態が不正です。");
+            }
+            checkedRevision(connection);
+            Path backups = database.getParent().resolve("backups");
+            Files.createDirectories(backups);
+            Path backup = backups.resolve("before-blocks-" + java.util.UUID.randomUUID() + ".db");
+            sql.execute("VACUUM INTO '" + backup.toString().replace("'", "''") + "'");
+            try (java.sql.Connection copy = java.sql.DriverManager.getConnection("jdbc:sqlite:" + backup, config.toProperties())) {
+                DatabaseSchema.checkIntegrity(copy);
+            }
+            connection.setAutoCommit(false);
+            try {
+                try (java.sql.ResultSet rows = sql.executeQuery("PRAGMA user_version")) {
+                    if (rows.getInt(1) != 1) throw new IOException("移行中にDBが更新されました。");
+                }
+                DatabaseSchema.createBlocks(connection);
+                long nextRevision = checkedRevision(connection);
+                try (java.sql.PreparedStatement update = connection.prepareStatement("UPDATE app_meta SET value=? WHERE key='revision'")) {
+                    update.setString(1, Long.toString(nextRevision)); update.executeUpdate();
+                }
+                sql.executeUpdate("PRAGMA user_version = 2");
+                DatabaseSchema.checkIntegrity(connection);
+                connection.commit();
+            } catch (Exception exception) {
+                connection.rollback();
+                throw exception;
+            }
+        } catch (java.sql.SQLException exception) { throw new IOException("ブロック用DBへの更新に失敗しました。元データとバックアップを保持しています。", exception); }
+    }
+
+    private static long checkedRevision(java.sql.Connection connection) throws java.sql.SQLException, IOException {
+        try (java.sql.Statement sql = connection.createStatement();
+             java.sql.ResultSet rows = sql.executeQuery("SELECT value FROM app_meta WHERE key='revision'")) {
+            if (!rows.next()) throw new IOException("DB更新番号がありません。");
+            try {
+                long revision = Long.parseLong(rows.getString(1));
+                if (revision < 0) throw new NumberFormatException();
+                return Math.addExact(revision, 1);
+            } catch (NumberFormatException | ArithmeticException exception) { throw new IOException("DB更新番号が不正です。上書きせず停止します。", exception); }
+        }
     }
 
     private static String sha256(byte[] bytes) throws IOException {

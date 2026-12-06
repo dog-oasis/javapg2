@@ -51,6 +51,20 @@ public final class NotebookHttpTest {
                 String child = id(post(client, port, "/api/pages", 201, "name", "child", "parentId", page));
                 post(client, port, "/api/pages/rename", 200, "id", page, "name", "renamed via HTTP");
                 String note = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想"));
+                HttpResponse<String> uploaded = client.send(HttpRequest.newBuilder(uri(port, "/api/attachments?name=screen.png"))
+                        .header("Content-Type", "image/png").POST(HttpRequest.BodyPublishers.ofByteArray(NotebookBlocksTest.image())).build(), HttpResponse.BodyHandlers.ofString());
+                check(uploaded.statusCode() == 201, "image upload failed");
+                String attachment = id(uploaded.body());
+                var imageResponse = client.send(HttpRequest.newBuilder(uri(port, "/attachments/" + attachment)).build(), HttpResponse.BodyHandlers.ofByteArray());
+                check(imageResponse.statusCode() == 200 && Arrays.equals(imageResponse.body(), NotebookBlocksTest.image()), "image preview changed bytes");
+                post(client, port, "/api/notes/update", 200, "id", note, "pageId", child, "title", "HTTP note", "body", "本文\n🐦", "memo", "メモ", "reflection", "感想",
+                        "blockCount", "3", "block.0.id", "legacy-body", "block.0.type", "text", "block.0.heading", "自由な本文", "block.0.content", "本文\n🐦",
+                        "block.1.id", "picture", "block.1.type", "image", "block.1.heading", "スクリーンショット", "block.1.attachmentId", attachment,
+                        "block.2.id", "url", "block.2.type", "url", "block.2.content", "https://example.com");
+                String beforeInvalidBlock = get(client, port, "/api/bootstrap");
+                post(client, port, "/api/notes/update", 400, "id", note, "pageId", child, "blockCount", "1", "block.0.id", "url", "block.0.type", "url", "block.0.content", "javascript:alert(1)");
+                post(client, port, "/api/notes/update", 400, "id", note, "pageId", child, "blockCount", "1", "block.0.id", "picture", "block.0.type", "image", "block.0.attachmentId", "missing");
+                check(beforeInvalidBlock.equals(get(client, port, "/api/bootstrap")), "invalid blocks changed saved note");
                 String secondNote = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "second HTTP note"));
                 String noteOrderBefore = get(client, port, "/api/bootstrap");
                 post(client, port, "/api/notes/reorder", 400, "id", note, "targetId", "othernote", "position", "before");
@@ -100,6 +114,18 @@ public final class NotebookHttpTest {
                 process = start(project, port);
                 waitForStartup(process, client, port, project);
                 check(afterMove.equals(get(client, port, "/api/bootstrap")), "move was lost after server restart");
+                Process backupProcess = System.getProperty("os.name").startsWith("Windows")
+                        ? new ProcessBuilder("cmd.exe", "/d", "/c", "run.bat", "--backup").directory(project.toFile()).redirectErrorStream(true).redirectOutput(project.resolve("test-backup.log").toFile()).start()
+                        : new ProcessBuilder("sh", "run.sh", "--backup").directory(project.toFile()).redirectErrorStream(true).redirectOutput(project.resolve("test-backup.log").toFile()).start();
+                try {
+                    check(backupProcess.waitFor(60, java.util.concurrent.TimeUnit.SECONDS) && backupProcess.exitValue() == 0,
+                            "backup command failed: " + new String(Files.readAllBytes(project.resolve("test-backup.log")), StandardCharsets.UTF_8));
+                    try (var backups = Files.list(dataFolder.resolve("backups"))) {
+                        var complete = backups.filter(path -> Files.exists(path.resolve("COMPLETE.txt"))).findFirst().orElseThrow();
+                        NotebookValidation.requireSame(disk(dataFolder), new SqliteNotebookRepository(complete.resolve("notebook.db")).load());
+                        check(Arrays.equals(new AttachmentStore(complete).read(new AttachmentStore(complete).find(attachment)), NotebookBlocksTest.image()), "backup command lost image");
+                    }
+                } finally { if (backupProcess.isAlive()) stop(backupProcess); }
                 post(client, port, "/api/notes/delete", 200, "id", note);
                 String cascadeNote = id(post(client, port, "/api/notes", 201, "pageId", child, "title", "cascade note"));
                 post(client, port, "/api/pages/delete", 200, "id", page);

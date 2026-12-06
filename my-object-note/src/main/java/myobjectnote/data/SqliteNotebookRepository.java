@@ -1,6 +1,7 @@
 package myobjectnote.data;
 
 import myobjectnote.model.Note;
+import myobjectnote.model.NoteBlock;
 import myobjectnote.model.Page;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteOpenMode;
@@ -129,13 +130,18 @@ public final class SqliteNotebookRepository implements NotebookRepository {
     private static NotebookData read(Connection connection) throws SQLException {
         List<Page> pages = new ArrayList<>();
         List<Note> notes = new ArrayList<>();
+        Map<String, List<NoteBlock>> blocks = new HashMap<>();
         try (Statement sql = connection.createStatement()) {
+            try (ResultSet rows = sql.executeQuery("SELECT note_id,id,type,heading,content,attachment_id FROM note_blocks ORDER BY list_order,id")) {
+                while (rows.next()) blocks.computeIfAbsent(rows.getString(1), key -> new ArrayList<>()).add(
+                        new NoteBlock(rows.getString(2), rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6)));
+            }
             try (ResultSet rows = sql.executeQuery("SELECT id, name, parent_id FROM pages ORDER BY list_order, id")) {
                 while (rows.next()) pages.add(new Page(rows.getString(1), rows.getString(2), rows.getString(3)));
             }
-            try (ResultSet rows = sql.executeQuery("SELECT id, page_id, title, body, memo, reflection, updated_at FROM notes ORDER BY list_order, id")) {
+            try (ResultSet rows = sql.executeQuery("SELECT id, page_id, title, body, memo, reflection, updated_at, blocks_initialized FROM notes ORDER BY list_order, id")) {
                 while (rows.next()) notes.add(new Note(rows.getString(1), rows.getString(2), rows.getString(3),
-                        rows.getString(4), rows.getString(5), rows.getString(6), rows.getLong(7)));
+                        rows.getString(4), rows.getString(5), rows.getString(6), rows.getLong(7), blocks.getOrDefault(rows.getString(1), new ArrayList<>()), rows.getBoolean(8)));
             }
         }
         return new NotebookData(pages, notes);
@@ -177,6 +183,26 @@ public final class SqliteNotebookRepository implements NotebookRepository {
                     sql.setInt(7, i);
                     sql.setString(8, row.get(1));
                     sql.executeUpdate();
+                }
+            }
+        }
+        // ブロックは変更されたノートだけ置き換え、本文と同じトランザクションで確定する。
+        Map<String, Note> oldNotes = new HashMap<>();
+        for (Note note : before.getNotes()) oldNotes.put(note.getId(), note);
+        try (PreparedStatement marker = connection.prepareStatement("UPDATE notes SET blocks_initialized=? WHERE id=?");
+             PreparedStatement delete = connection.prepareStatement("DELETE FROM note_blocks WHERE note_id=?");
+             PreparedStatement insert = connection.prepareStatement("INSERT INTO note_blocks(note_id,id,type,heading,content,attachment_id,list_order) VALUES (?,?,?,?,?,?,?)")) {
+            for (Note note : after.getNotes()) {
+                Note previous = oldNotes.get(note.getId());
+                if (previous != null && NotebookValidation.blockValues(new NotebookData(new ArrayList<>(), java.util.List.of(previous))).equals(
+                        NotebookValidation.blockValues(new NotebookData(new ArrayList<>(), java.util.List.of(note))))) continue;
+                delete.setString(1, note.getId()); delete.executeUpdate();
+                marker.setBoolean(1, note.hasBlocks()); marker.setString(2, note.getId()); marker.executeUpdate();
+                int order = 0;
+                for (NoteBlock block : note.getBlocks()) {
+                    insert.setString(1, note.getId()); insert.setString(2, block.getId()); insert.setString(3, block.getType());
+                    insert.setString(4, block.getHeading()); insert.setString(5, block.getContent()); insert.setString(6, block.getAttachmentId());
+                    insert.setInt(7, order++); insert.executeUpdate();
                 }
             }
         }

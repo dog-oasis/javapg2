@@ -3,6 +3,7 @@ package myobjectnote.service;
 import myobjectnote.data.NotebookData;
 import myobjectnote.data.NotebookRepository;
 import myobjectnote.model.Note;
+import myobjectnote.model.NoteBlock;
 import myobjectnote.model.Page;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -119,8 +120,13 @@ public final class NotebookService {
     }
 
     public synchronized Note addNote(String pageId, String title, String body, String memo, String reflection) throws IOException {
+        return addNote(pageId, title, body, memo, reflection, null);
+    }
+
+    public synchronized Note addNote(String pageId, String title, String body, String memo, String reflection, List<NoteBlock> blocks) throws IOException {
         requirePage(pageId);
-        Note note = new Note(UUID.randomUUID().toString(), pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis());
+        Note note = new Note(UUID.randomUUID().toString(), pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis(),
+                blocks == null ? java.util.Collections.emptyList() : blocks, blocks != null);
         List<Note> nextNotes = new ArrayList<>(notes);
         nextNotes.add(note);
         persist(pages, nextNotes);
@@ -128,10 +134,23 @@ public final class NotebookService {
     }
 
     public synchronized Note updateNote(String id, String pageId, String title, String body, String memo, String reflection) throws IOException {
+        return updateNote(id, pageId, title, body, memo, reflection, null);
+    }
+
+    public synchronized Note updateNote(String id, String pageId, String title, String body, String memo, String reflection, List<NoteBlock> blocks) throws IOException {
         requirePage(pageId);
         int index = noteIndex(id);
         if (index < 0) throw new NotFoundException("ノートが見つかりません。");
-        Note note = new Note(id, pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis());
+        boolean initialized = blocks != null || notes.get(index).hasBlocks();
+        if (blocks == null) {
+            blocks = new ArrayList<>();
+            for (NoteBlock block : notes.get(index).getBlocks()) {
+                String content = block.getId().equals("legacy-body") ? value(body) : block.getId().equals("legacy-memo") ? value(memo)
+                        : block.getId().equals("legacy-reflection") ? value(reflection) : block.getContent();
+                blocks.add(new NoteBlock(block.getId(), block.getType(), block.getHeading(), content, block.getAttachmentId()));
+            }
+        }
+        Note note = new Note(id, pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis(), blocks, initialized);
         List<Note> nextNotes = new ArrayList<>(notes);
         nextNotes.set(index, note);
         persist(pages, nextNotes);

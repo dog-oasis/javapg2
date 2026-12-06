@@ -36,6 +36,13 @@ final class NotebookValidation {
             if (note == null || note.getId() == null || note.getId().isEmpty() || !ids.add(note.getId())
                     || !pages.containsKey(note.getPageId()) || note.getTitle() == null || note.getBody() == null
                     || note.getMemo() == null || note.getReflection() == null) throw new IOException("ノートIDの重複、所属先の不正、必須項目の欠落があります。");
+            Set<String> blockIds = new HashSet<>();
+            if (!note.hasBlocks() && !note.getBlocks().isEmpty()) throw new IOException("項目の初期化状態が不正です。");
+            for (var block : note.getBlocks()) {
+                if (block == null || block.getId() == null || block.getId().isEmpty() || !blockIds.add(block.getId())
+                        || block.getType() == null || block.getType().isEmpty() || block.getHeading() == null || block.getContent() == null)
+                    throw new IOException("項目IDの重複または必須項目の欠落があります。");
+            }
         }
     }
 
@@ -48,6 +55,15 @@ final class NotebookValidation {
     }
 
     static void requireSame(NotebookData expected, NotebookData actual) throws IOException {
-        if (!values(expected).equals(values(actual))) throw new IOException("保存前後のデータが一致しません。処理を中止します。");
+        if (!values(expected).equals(values(actual)) || !blockValues(expected).equals(blockValues(actual))) throw new IOException("保存前後のデータが一致しません。処理を中止します。");
+    }
+
+    static List<List<String>> blockValues(NotebookData data) {
+        List<List<String>> result = new ArrayList<>();
+        for (Note note : data.getNotes()) {
+            result.add(Arrays.asList(note.getId(), Boolean.toString(note.hasBlocks())));
+            for (var block : note.getBlocks()) result.add(Arrays.asList(note.getId(), block.getId(), block.getType(), block.getHeading(), block.getContent(), block.getAttachmentId()));
+        }
+        return result;
     }
 }

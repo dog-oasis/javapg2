@@ -1,5 +1,8 @@
 # 個人データ（ノート・設定・バックアップなど）
 /data/
+# Attachment bodies and backup snapshots are private and included in /data/ above.
+/data/attachments/
+/data/backups/
 
 # データベースファイルとSQLiteの一時ファイル
 *.db
@@ -31,4 +34,6 @@
 *.tmp
 *.temp
 *.swp
+__pycache__/
+*.pyc
 *.swo

@@ -35,13 +35,17 @@ class DevTools:
         self.sequence = 0
         self.events = []
 
-    def call(self, method, params=None):
-        self.sequence += 1
-        payload = json.dumps({"id": self.sequence, "method": method, "params": params or {}}).encode()
+    def send(self, request_id, method, params=None):
+        payload = json.dumps({"id": request_id, "method": method, "params": params or {}}).encode()
         mask = os.urandom(4)
         size = len(payload)
-        header = bytes([0x81, 0x80 | size]) if size < 126 else bytes([0x81, 0xfe]) + struct.pack("!H", size)
+        header = bytes([0x81, 0x80 | size]) if size < 126 else (bytes([0x81, 0xfe]) + struct.pack("!H", size) if size < 65536 else bytes([0x81, 0xff]) + struct.pack("!Q", size))
         self.socket.sendall(header + mask + bytes(value ^ mask[i % 4] for i, value in enumerate(payload)))
+
+    def call(self, method, params=None):
+        self.sequence += 1
+        request_id = self.sequence
+        self.send(request_id, method, params)
         while True:
             first, second = self.input.read(2)
             length = second & 127
@@ -52,7 +56,9 @@ class DevTools:
             response = json.loads(self.input.read(length))
             if "method" in response:
                 self.events.append(response)
-            if response.get("id") == self.sequence:
+                if response["method"] == "Page.javascriptDialogOpening" and response["params"]["type"] == "beforeunload":
+                    self.send(0, "Page.handleJavaScriptDialog", {"accept": True})
+            if response.get("id") == request_id:
                 assert "error" not in response, response
                 return response.get("result", {})
 
@@ -73,6 +79,11 @@ class DevTools:
         self.input.close()
         self.socket.close()
 
+    def reload(self):
+        self.js('window.__reloadPending = true')
+        self.call('Page.reload')
+        self.wait("!window.__reloadPending && document.readyState==='complete'")
+
 
 def port():
     with socket.socket() as probe:
@@ -80,13 +91,15 @@ def port():
         return probe.getsockname()[1]
 
 
-def drag_page(client, source, target, position, allowed=True, note=False):
+def drag_page(client, source, target, position, allowed=True, note=False, block=False):
     """Drag using browser mouse input, including the native HTML drag events."""
     client.events.clear()
     client.call("Input.setInterceptDrags", {"enabled": True})
     start_selector = ('[data-note-id="' + source + '"] .note-drag-handle') if note else ('[data-page-id="' + source + '"] .tree-page-name')
+    if block:
+        start_selector = '[data-block-id="' + source + '"] .block-drag-handle'
     start = client.js("(()=>{const r=document.querySelector(" + json.dumps(start_selector) + ").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
-    target_selector = target if target.startswith("#") else ('[data-note-id="' if note else '[data-page-id="') + target + '"]'
+    target_selector = target if target.startswith("#") else ('[data-block-id="' if block else '[data-note-id="' if note else '[data-page-id="') + target + '"]'
     end = client.js("(()=>{const r=document.querySelector(" + json.dumps(target_selector) + ").getBoundingClientRect();return {x:r.left+65,y:" + ("r.top+3" if position == "before" else "r.bottom-3") + "}})()")
     client.call("Input.dispatchMouseEvent", {"type": "mouseMoved", **start})
     client.call("Input.dispatchMouseEvent", {"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, **start})
@@ -100,15 +113,16 @@ def drag_page(client, source, target, position, allowed=True, note=False):
     # ヘッドレス環境ではOSのドロップ操作をCDPで明示して完了させる。
     for kind in ["dragEnter", "dragOver"]:
         client.call("Input.dispatchDragEvent", {"type": kind, "data": drag_data, **end})
-    hint = client.js("document.querySelector(" + json.dumps(target_selector) + ").classList.contains('drop-" + position + "')")
-    if note and allowed:
+    hint_class = ('block-drop-' if block else 'drop-') + position
+    hint = client.js("document.querySelector(" + json.dumps(target_selector) + ").classList.contains(" + json.dumps(hint_class) + ")")
+    if (note or block) and allowed:
         pseudo = '::before' if position == 'before' else '::after'
         assert client.js("getComputedStyle(document.querySelector(" + json.dumps(target_selector) + ")," + json.dumps(pseudo) + ").backgroundColor") == 'rgb(99, 139, 96)'
     client.call("Input.dispatchDragEvent", {"type": "drop", "data": drag_data, **end})
     client.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, **end})
     client.call("Input.setInterceptDrags", {"enabled": False})
     assert hint == allowed, "incorrect drop hint / cross-level rejection"
-    client.wait("!noteOrderSaving && draggedNote === null" if note else "!pageSaving && draggedPageId === null")
+    client.wait("draggedBlockId === null" if block else "!noteOrderSaving && draggedNote === null" if note else "!pageSaving && draggedPageId === null")
 
 
 def stop(process):
@@ -182,6 +196,7 @@ def main():
                 with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json") as response:
                     target = next(t for t in json.load(response) if t["type"] == "page")
                 client = DevTools(target["webSocketDebuggerUrl"])
+                client.call('Page.enable')
                 client.call("Emulation.setDeviceMetricsOverride", {"width": 1200, "height": 900, "deviceScaleFactor": 1, "mobile": False})
                 client.call("Page.navigate", {"url": url})
                 client.wait("typeof state !== 'undefined' && state.notes.length === 1")
@@ -207,7 +222,7 @@ def main():
                 client.js("$('#move-note-button').click(); $('#move-note-page').value='deep'; $('#move-note-form').requestSubmit()")
                 client.wait("!noteSaving && !$('#move-note-error').classList.contains('hidden')")
                 assert client.js("moveNoteDialog.open && state.activePageId==='source' && state.notes[0].pageId==='source'")
-                assert client.js("JSON.stringify(editorValues('source'))") == json.dumps({"pageId": "source", **contents}, ensure_ascii=False, separators=(",", ":"))
+                assert client.js("JSON.stringify(Object.fromEntries(Object.entries(editorValues('source')).filter(([key])=>!key.startsWith('block'))))") == json.dumps({"pageId": "source", **contents}, ensure_ascii=False, separators=(",", ":"))
                 with closing(sqlite3.connect(database)) as connection, connection:
                     assert connection.execute("SELECT * FROM notes").fetchall() == before
                     connection.execute("DROP TRIGGER fail_move")
@@ -224,9 +239,10 @@ def main():
                     saved = connection.execute("SELECT id,page_id,title,body,memo,reflection FROM notes").fetchall()
                     assert saved == [("note", "deep", contents["title"], contents["body"], contents["memo"], contents["reflection"])]
                 print("PASS browser: retry saves unsaved fields and page_id once, prevents duplicate submit, opens destination")
-                client.call("Page.reload")
+                client.reload()
                 client.wait("typeof state !== 'undefined' && state.notes.length===1 && state.notes[0].pageId==='deep'")
                 client.js("openPage('deep'); selectNote('note')")
+                assert client.js("Boolean($('#note-body'))"), client.js("({state,editorBlocks,noteSaving,editorKey,html:$('#block-list').innerHTML})")
                 assert client.js("$('#note-body').value") == contents["body"]
                 client.js("startNewNote()")
                 assert client.js("$('#move-note-button').classList.contains('hidden')")
@@ -263,7 +279,7 @@ def main():
                 assert client.js("JSON.stringify(childPages(null).map(p=>p.id))") == '["source","dest"]'
                 # 最後は変更後の順序で再読み込みし、DBの親子関係とノートも比較する。
                 drag_page(client, "source", "dest", "after")
-                client.call("Page.reload")
+                client.reload()
                 client.wait("typeof state !== 'undefined' && state.pages.length===6")
                 assert client.js("JSON.stringify(childPages(null).map(p=>p.id))") == '["dest","source"]'
                 with closing(sqlite3.connect(database)) as connection:
@@ -318,13 +334,31 @@ def main():
                     except OSError:
                         assert time.monotonic() < deadline and server.poll() is None, 'Restart failed'
                         time.sleep(.1)
-                client.call('Page.reload')
+                client.reload()
                 client.wait("typeof state !== 'undefined' && state.notes.length===3")
                 client.js("openPage('deep')")
                 assert order() == [second, third, 'note']
                 last = client.js("(async()=>{const n=await api('/api/notes',{pageId:'deep',title:'Last'});state.notes.push(n);renderPage();return n.id})()")
                 assert order() == [second, third, 'note', last]
                 print("PASS browser: actual server restart preserves note order; new note appends last")
+                from block_checks import check_blocks
+                saved_blocks = check_blocks(client, folder, database, url, drag_page)
+                stop(server)
+                server = subprocess.Popen(command, cwd=project, stdout=log, stderr=log, **flags)
+                deadline = time.monotonic() + 60
+                while True:
+                    try:
+                        with urllib.request.urlopen(url + '/api/bootstrap', timeout=1):
+                            break
+                    except OSError:
+                        assert time.monotonic() < deadline and server.poll() is None, 'Restart failed'
+                        time.sleep(.1)
+                client.reload()
+                client.wait("typeof state !== 'undefined' && state.notes.length===4")
+                client.js("openPage('deep'); selectNote('note')")
+                assert client.js("JSON.stringify(editorBlocks)") == saved_blocks
+                client.wait("[...document.querySelectorAll('.block-image-button img')].every(img=>img.complete && img.naturalWidth>0)")
+                print('PASS browser: real server restart preserves block headings, text, URL, image bytes and block order')
             finally:
                 if client:
                     client.close()

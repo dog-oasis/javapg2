@@ -46,6 +46,7 @@ public final class FileNotebookRepository implements NotebookRepository {
 
     @Override
     public void save(NotebookData data) throws IOException {
+        for (Note note : data.getNotes()) if (note.hasBlocks()) throw new IOException("ブロックはSQLiteに保存してください。TSVには上書きしません。");
         Path parent = file.getParent();
         if (parent != null) Files.createDirectories(parent);
         List<String> lines = new ArrayList<>();

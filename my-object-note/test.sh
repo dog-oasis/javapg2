@@ -7,4 +7,5 @@ javac --release 11 --add-modules jdk.httpserver -encoding UTF-8 -cp 'lib/*' -d b
 java -cp 'build:lib/*' myobjectnote.SaveFailureTest
 java -cp 'build:lib/*' myobjectnote.data.NotebookMigrationTest
 java -cp 'build:lib/*' myobjectnote.data.SqliteNotebookRepositoryTest
+java -cp 'build:lib/*' myobjectnote.data.NotebookBlocksTest
 java --add-modules jdk.httpserver -cp 'build:lib/*' myobjectnote.data.NotebookHttpTest

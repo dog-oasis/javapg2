@@ -47,7 +47,9 @@ function formatDate(timestamp) {
   return new Intl.DateTimeFormat("ja-JP", { month: "short", day: "numeric" }).format(new Date(timestamp));
 }
 function noteExcerpt(note) {
-  const source = note.body || note.memo || note.reflection || "まだ本文はありません";
+  const source = note.body || note.memo || note.reflection
+    || note.blocks?.find((block) => (block.type === "text" || block.type === "url") && block.content)?.content
+    || (note.blocks?.some((block) => block.type === "image") ? "画像のあるノート" : "まだ本文はありません");
   return source.replace(/\s+/g, " ").slice(0, 42);
 }
 
@@ -279,12 +281,9 @@ function attachNoteDrag(row, handle, note) {
 function showEditor(note = null) {
   editorEmpty.classList.toggle("hidden", Boolean(note) || state.activeNoteId === "draft");
   noteForm.classList.toggle("hidden", !(note || state.activeNoteId === "draft"));
-  if (!note && state.activeNoteId !== "draft") return;
-  $("#note-title").value = note?.title || "";
-  $("#note-body").value = note?.body || "";
-  $("#note-memo").value = note?.memo || "";
-  $("#note-reflection").value = note?.reflection || "";
-  $("#editing-status").textContent = note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
+  if (!note && state.activeNoteId !== "draft") { closeBlockEditor(); return; }
+  showBlockEditor(note);
+  $("#editing-status").textContent = blockDrafts.has(editorKey) ? "未保存の変更があります" : note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
   $("#delete-note-button").classList.toggle("hidden", !note);
   $("#move-note-button").classList.toggle("hidden", !note);
   if (!note) $("#note-title").focus();
@@ -304,11 +303,14 @@ function render() {
 }
 
 function goHome() {
+  if (editorBusy()) return;
+  closeBlockEditor();
   state.activePageId = null; state.activeNoteId = null; render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function openPage(id) {
+  if (editorBusy()) return;
   state.activePageId = id; state.activeNoteId = null;
   let page = findPage(id);
   while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
@@ -317,6 +319,7 @@ function openPage(id) {
 }
 
 function selectNote(id) {
+  if (editorBusy()) return;
   state.activeNoteId = id;
   renderPage();
   const note = state.notes.find((entry) => entry.id === id);
@@ -324,6 +327,7 @@ function selectNote(id) {
 }
 
 function startNewNote() {
+  if (editorBusy()) return;
   if (!state.activePageId) {
     const first = state.pages.find((page) => state.notes.some((note) => note.pageId === page.id)) || state.pages[0];
     if (!first) { createPage(null); return; }
@@ -334,7 +338,7 @@ function startNewNote() {
 }
 
 async function createPage(parentId) {
-  if (pageSaving) return;
+  if (pageSaving || editorBusy()) return;
   const name = window.prompt(parentId ? "子ページの名前を入力してください" : "ページの名前を入力してください");
   if (name === null) return;
   pageSaving = true;
@@ -360,7 +364,7 @@ async function renamePage(page) {
 }
 
 async function removePage(page) {
-  if (pageSaving) return;
+  if (pageSaving || editorBusy()) return;
   if (!window.confirm(`「${page.name}」と、その子ページ・ノートを削除します。よろしいですか？`)) return;
   pageSaving = true;
   try {
@@ -372,6 +376,9 @@ async function removePage(page) {
       for (const entry of state.pages) if (removing.has(entry.parentId) && !removing.has(entry.id)) { removing.add(entry.id); changed = true; }
     }
     state.pages = state.pages.filter((entry) => !removing.has(entry.id));
+    for (const note of state.notes) if (removing.has(note.pageId)) blockDrafts.delete(note.id);
+    for (const id of removing) blockDrafts.delete(`draft:${id}`);
+    if (removing.has(state.activePageId)) { editorKey = null; }
     state.notes = state.notes.filter((note) => !removing.has(note.pageId));
     if (removing.has(state.activePageId)) { state.activePageId = null; state.activeNoteId = null; }
     render(); showToast("ページを削除しました。");
@@ -385,11 +392,11 @@ $("#home-add-page").addEventListener("click", () => createPage(null));
 $("#home-new-note").addEventListener("click", startNewNote);
 $("#new-note-button").addEventListener("click", startNewNote);
 $("#empty-new-note").addEventListener("click", startNewNote);
-$("#search").addEventListener("input", (event) => { state.query = event.target.value.trim(); render(); if (state.activePageId) { const note = state.notes.find((item) => item.id === state.activeNoteId); showEditor(note || null); } });
+$("#search").addEventListener("input", (event) => { if (editorBusy()) { event.target.value = state.query; return; } state.query = event.target.value.trim(); render(); if (state.activePageId) { const note = state.notes.find((item) => item.id === state.activeNoteId); showEditor(note || null); } });
 
 noteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!state.activePageId || noteSaving) return;
+  if (!state.activePageId || noteSaving || activeImageUploads) return;
   const values = editorValues(state.activePageId);
   setNoteSaving(true);
   try {
@@ -398,18 +405,21 @@ noteForm.addEventListener("submit", async (event) => {
       : await api("/api/notes/update", { ...values, id: state.activeNoteId });
     const index = state.notes.findIndex((item) => item.id === note.id);
     if (index < 0) state.notes.push(note); else state.notes[index] = note;
-    state.activeNoteId = note.id; renderPage(); showEditor(note); renderHome(); showToast("ノートを保存しました。");
+    acceptBlockSave(); state.activeNoteId = note.id; renderPage(); showEditor(note); renderHome(); showToast("ノートを保存しました。");
   } catch (error) { showToast(error.message); }
   finally { setNoteSaving(false); }
 });
 
 function editorValues(pageId) {
+  const blocks = blockValues();
+  const legacyContent = (id) => editorBlocks.find((block) => block.id === `legacy-${id}`)?.content || "";
   return {
     pageId,
     title: $("#note-title").value,
-    body: $("#note-body").value,
-    memo: $("#note-memo").value,
-    reflection: $("#note-reflection").value
+    body: legacyContent("body"),
+    memo: legacyContent("memo"),
+    reflection: legacyContent("reflection"),
+    ...blocks
   };
 }
 
@@ -420,7 +430,7 @@ function setNoteSaving(saving) {
 }
 
 $("#move-note-button").addEventListener("click", () => {
-  if (noteSaving || !state.notes.some((note) => note.id === state.activeNoteId)) return;
+  if (editorBusy() || !state.notes.some((note) => note.id === state.activeNoteId)) return;
   $("#move-note-error").textContent = "";
   $("#move-note-error").classList.add("hidden");
   const select = $("#move-note-page");
@@ -452,7 +462,7 @@ $("#move-note-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const id = state.activeNoteId;
   const pageId = $("#move-note-page").value;
-  if (noteSaving || !state.notes.some((note) => note.id === id) || !findPage(pageId) || pageId === state.activePageId) return;
+  if (noteSaving || activeImageUploads || !state.notes.some((note) => note.id === id) || !findPage(pageId) || pageId === state.activePageId) return;
   const values = editorValues(pageId);
   setNoteSaving(true);
   try {
@@ -460,7 +470,9 @@ $("#move-note-form").addEventListener("submit", async (event) => {
     const note = await api("/api/notes/update", { ...values, id });
     const index = state.notes.findIndex((item) => item.id === note.id);
     state.notes[index] = note;
+    acceptBlockSave();
     moveNoteDialog.close();
+    setNoteSaving(false);
     openPage(note.pageId); selectNote(note.id);
     showToast("ノートを移動しました。");
   } catch (error) {
@@ -471,13 +483,17 @@ $("#move-note-form").addEventListener("submit", async (event) => {
 });
 
 $("#delete-note-button").addEventListener("click", async () => {
+  if (editorBusy()) return;
   const note = state.notes.find((item) => item.id === state.activeNoteId);
   if (!note || !window.confirm(`「${note.title}」を削除しますか？`)) return;
+  setNoteSaving(true);
   try {
     await api("/api/notes/delete", { id: note.id });
+    acceptBlockSave();
     state.notes = state.notes.filter((item) => item.id !== note.id); state.activeNoteId = null;
     renderPage(); showEditor(null); renderHome(); showToast("ノートを削除しました。");
   } catch (error) { showToast(error.message); }
+  finally { setNoteSaving(false); }
 });
 
 document.addEventListener("keydown", (event) => {

@@ -17,5 +17,7 @@ java -cp "build;lib/*" myobjectnote.data.NotebookMigrationTest
 if errorlevel 1 exit /b 1
 java -cp "build;lib/*" myobjectnote.data.SqliteNotebookRepositoryTest
 if errorlevel 1 exit /b 1
+java -cp "build;lib/*" myobjectnote.data.NotebookBlocksTest
+if errorlevel 1 exit /b 1
 java --add-modules jdk.httpserver -cp "build;lib/*" myobjectnote.data.NotebookHttpTest
 exit /b %errorlevel%

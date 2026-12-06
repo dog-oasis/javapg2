@@ -162,19 +162,19 @@ public final class SqliteNotebookRepositoryTest {
                 try (ResultSet rows = sql.executeQuery("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")) {
                     List<String> tables = new ArrayList<>();
                     while (rows.next()) tables.add(rows.getString(1));
-                    check(tables.equals(Arrays.asList("app_meta", "notes", "pages")), "unexpected tables");
+                    check(tables.equals(Arrays.asList("app_meta", "attachments", "note_blocks", "notes", "pages")), "unexpected tables");
                 }
                 try (ResultSet rows = sql.executeQuery("PRAGMA journal_mode")) {
                     check(rows.next() && rows.getString(1).equals("delete"), "journal mode is not DELETE");
                 }
                 sql.execute("PRAGMA foreign_keys=ON");
                 boolean rejected = false;
-                try { sql.executeUpdate("INSERT INTO notes VALUES ('bad','missing','','','','',0,0)"); }
+                try { sql.executeUpdate("INSERT INTO notes(id,page_id,title,body,memo,reflection,updated_at,list_order) VALUES ('bad','missing','','','','',0,0)"); }
                 catch (java.sql.SQLException expected) { rejected = true; }
                 check(rejected, "invalid foreign key was accepted");
             }
             // 外部ツールが制約を無効にして壊した場合も、通常起動は停止する。
-            sql(folder, "INSERT INTO notes VALUES ('bad','missing','','','','',0,0)");
+            sql(folder, "INSERT INTO notes(id,page_id,title,body,memo,reflection,updated_at,list_order) VALUES ('bad','missing','','','','',0,0)");
             fails(() -> NotebookMigrator.open(folder));
         });
         test("deleted DB on save / memory unchanged", folder -> {
