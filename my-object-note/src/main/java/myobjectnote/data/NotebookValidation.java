@@ -40,8 +40,9 @@ final class NotebookValidation {
             if (!note.hasBlocks() && !note.getBlocks().isEmpty()) throw new IOException("項目の初期化状態が不正です。");
             for (var block : note.getBlocks()) {
                 if (block == null || block.getId() == null || block.getId().isEmpty() || !blockIds.add(block.getId())
-                        || block.getType() == null || block.getType().isEmpty() || block.getHeading() == null || block.getContent() == null)
+                        || block.getType() == null || block.getType().isEmpty() || block.getHeading() == null || block.getContent() == null || !myobjectnote.model.NoteBlock.validBackground(block.getBackground()))
                     throw new IOException("項目IDの重複または必須項目の欠落があります。");
+                if (block.getType().equals("checklist")) { try { myobjectnote.model.Checklist.parse(block.getContent()); } catch (IllegalArgumentException exception) { throw new IOException("チェックリストを読み込めません。元データを保持します。", exception); } }
             }
         }
         Set<String> trashIds = new HashSet<>();
@@ -116,7 +117,7 @@ final class NotebookValidation {
         List<List<String>> result = new ArrayList<>();
         for (Note note : data.getNotes()) {
             result.add(Arrays.asList(note.getId(), Boolean.toString(note.hasBlocks())));
-            for (var block : note.getBlocks()) result.add(Arrays.asList(note.getId(), block.getId(), block.getType(), block.getHeading(), block.getContent(), block.getAttachmentId()));
+            for (var block : note.getBlocks()) result.add(Arrays.asList(note.getId(), block.getId(), block.getType(), block.getHeading(), block.getContent(), block.getAttachmentId(), block.getBackground()));
         }
         return result;
     }

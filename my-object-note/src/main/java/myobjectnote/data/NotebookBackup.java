@@ -13,8 +13,10 @@ public final class NotebookBackup {
     private NotebookBackup() {}
 
     public static Path create(Path directory) throws IOException {
-        return create(directory, 4);
+        return create(directory, 5);
     }
+
+    static Path beforePlannerUpgrade(Path directory) throws IOException { return create(directory, 4); }
 
     static Path beforeBlockTrashUpgrade(Path directory) throws IOException { return create(directory, 3); }
 
@@ -51,13 +53,13 @@ public final class NotebookBackup {
             }
         } catch (SQLException exception) { throw new IOException("画像のバックアップに失敗しました。元データは変更していません。", exception); }
         // 完了印は全画像・DBの再読み込みを検証してから作る。失敗したフォルダには作らない。
-        if (version == 4) new SqliteNotebookRepository(copy).load();
+        if (version == 5) { new SqliteNotebookRepository(copy).load(); new HomeTaskStore(copy).read(); }
         else try (var connection = DriverManager.getConnection("jdbc:sqlite:" + copy, config.toProperties())) {
             DatabaseSchema.check(connection, version); DatabaseSchema.checkIntegrity(connection);
             NotebookValidation.validate(SqliteNotebookRepository.read(connection, version >= 3));
         } catch (SQLException exception) { throw new IOException("バックアップの照合に失敗しました。", exception); }
         Files.writeString(staging.resolve("COMPLETE.txt"), "My Object Note backup: notebook.db + attachments/\n"
-                + "schema_version=" + version + "\ncreated_at=" + java.time.Instant.now() + "\npurpose=" + (version == 2 ? "before-trash-upgrade" : version == 3 ? "before-block-trash-upgrade" : "manual") + "\n");
+                + "schema_version=" + version + "\ncreated_at=" + java.time.Instant.now() + "\npurpose=" + (version == 2 ? "before-trash-upgrade" : version == 3 ? "before-block-trash-upgrade" : version == 4 ? "before-planner-upgrade" : "manual") + "\n");
         Path completed = backups.resolve("complete-" + UUID.randomUUID());
         Files.move(staging, completed, StandardCopyOption.ATOMIC_MOVE);
         return completed;

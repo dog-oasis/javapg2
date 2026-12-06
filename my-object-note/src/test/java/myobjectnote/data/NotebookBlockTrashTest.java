@@ -147,10 +147,11 @@ public final class NotebookBlockTrashTest {
             NotebookValidation.requireSame(before, NotebookMigrator.open(folder).load());
             NotebookMigrator.open(folder);
             try (var files = Files.list(folder.resolve("backups"))) {
-                var backups = files.toArray(Path[]::new); check(backups.length == 1, "upgrade backup repeated");
-                check(Files.readString(backups[0].resolve("COMPLETE.txt")).contains("purpose=before-block-trash-upgrade"), "backup purpose missing");
-                check(Arrays.equals(new AttachmentStore(backups[0]).read(new AttachmentStore(backups[0]).find(attachment.id)), NotebookBlocksTest.image()), "old trash image not backed up");
-                try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + backups[0].resolve("notebook.db"))) {
+                var backups = files.toArray(Path[]::new); check(backups.length == 2, "upgrade backup repeated");
+                Path oldBackup = java.util.Arrays.stream(backups).filter(path -> { try { return Files.readString(path.resolve("COMPLETE.txt")).contains("purpose=before-block-trash-upgrade"); } catch (Exception exception) { return false; } }).findFirst().orElseThrow();
+                check(Files.readString(oldBackup.resolve("COMPLETE.txt")).contains("purpose=before-block-trash-upgrade"), "backup purpose missing");
+                check(Arrays.equals(new AttachmentStore(oldBackup).read(new AttachmentStore(oldBackup).find(attachment.id)), NotebookBlocksTest.image()), "old trash image not backed up");
+                try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + oldBackup.resolve("notebook.db"))) {
                     NotebookValidation.requireSame(before, SqliteNotebookRepository.read(connection));
                     DatabaseSchema.check(connection, 3);
                 }

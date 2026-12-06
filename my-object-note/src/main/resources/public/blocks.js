@@ -58,7 +58,7 @@ function blockValues() {
   syncBlockInputs();
   const values = { blockCount: editorBlocks.length };
   editorBlocks.forEach((block, index) => {
-    for (const key of ["id", "type", "heading", "content", "attachmentId"]) values[`block.${index}.${key}`] = block[key] || "";
+    for (const key of ["id", "type", "heading", "content", "attachmentId", "background"]) values[`block.${index}.${key}`] = block[key] || "";
   });
   Object.assign(values, deletedBlockValues(deletedBlocks));
   return values;
@@ -68,7 +68,7 @@ function deletedBlockValues(deletions) {
   const blocks = [...new Map(deletions.map(({ block }) => [block.id, block])).values()];
   const values = { deletedBlockCount: blocks.length };
   blocks.forEach((block, index) => {
-    for (const key of ["id", "type", "heading", "content", "attachmentId"]) values[`deletedBlock.${index}.${key}`] = block[key] || "";
+    for (const key of ["id", "type", "heading", "content", "attachmentId", "background"]) values[`deletedBlock.${index}.${key}`] = block[key] || "";
   });
   return values;
 }
@@ -125,7 +125,7 @@ function addBlock(type, extra = {}) {
   if (noteSaving) return;
   syncBlockInputs();
   if (editorBlocks.length >= 200) { blockError("項目は200個まで追加できます。"); return; }
-  const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "リンク", document: "資料"}[type], content: "", attachmentId: null, ...extra };
+  const block = { id: crypto.randomUUID(), type, heading: {text: "文章", image: "画像", url: "リンク", document: "資料", checklist: "チェックリスト"}[type], content: type === "checklist" ? checklistEncode([{ id: crypto.randomUUID(), text: "", done: false }]) : "", attachmentId: null, ...extra };
   editorBlocks.splice(newBlockPosition(), 0, block); clearBlockError(); renderBlocks(); rememberBlockDraft();
   return block;
 }
@@ -149,6 +149,7 @@ function renderBlocks() {
   for (const [index, block] of editorBlocks.entries()) {
     if (index === additionPosition) list.append(addActions);
     const row = document.createElement("section"); row.className = "note-block"; row.dataset.blockId = block.id;
+    applyBlockBackground(row, block.background);
     const toolbar = document.createElement("div"); toolbar.className = "block-toolbar";
     const handle = document.createElement("span"); handle.className = "block-drag-handle"; handle.textContent = "⠿"; handle.draggable = true; handle.title = "ドラッグして並び替え";
     handle.addEventListener("dragstart", (event) => {
@@ -160,6 +161,11 @@ function renderBlocks() {
     const heading = document.createElement("input"); heading.className = "block-heading"; heading.value = block.heading; heading.maxLength = 200;
     heading.setAttribute("aria-label", "項目の見出し"); heading.placeholder = "見出し";
     toolbar.append(handle, heading);
+    const color = document.createElement("select"); color.className = "block-color"; color.setAttribute("aria-label", "項目の背景色");
+    for (const [key, [label]] of Object.entries(BLOCK_COLORS)) { const option = document.createElement("option"); option.value = key; option.textContent = label; color.append(option); }
+    color.value = block.background || "";
+    color.addEventListener("change", () => { if (color.value) block.background = color.value; else delete block.background; applyBlockBackground(row, color.value); rememberBlockDraft(); });
+    toolbar.append(color);
     for (const [label, title, action, disabled] of [
       ["↑", "項目を上へ", () => moveBlock(block.id, editorBlocks[index - 1]?.id, false), index === 0],
       ["↓", "項目を下へ", () => moveBlock(block.id, editorBlocks[index + 1]?.id, true), index === editorBlocks.length - 1],
@@ -191,6 +197,8 @@ function renderBlocks() {
         };
         input.addEventListener("input", update); update(); row.append(link);
       }
+    } else if (block.type === "checklist") {
+      row.append(checklistView(block.content, content => { block.content = content; rememberBlockDraft(); }));
     } else if (block.type === "document") {
       row.append(documentFileView(block.attachmentId));
     } else if (block.type === "image") {
@@ -290,6 +298,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const form = blockElement("#note-form");
   blockElement("#undo-block-delete").addEventListener("click", undoBlockDelete);
   form.addEventListener("input", rememberBlockDraft);
+  blockElement("#add-checklist-block").addEventListener("click", () => addBlock("checklist"));
   blockElement("#add-text-block").addEventListener("click", () => addBlock("text"));
   blockElement("#add-url-block").addEventListener("click", () => addBlock("url"));
   blockElement("#add-image-block").addEventListener("click", () => blockElement("#image-file-input").click());

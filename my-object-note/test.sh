@@ -11,4 +11,5 @@ java -cp 'build:lib/*' myobjectnote.data.NotebookBlocksTest
 java -cp 'build:lib/*' myobjectnote.data.NotebookTrashTest
 java -cp "build:lib/*" myobjectnote.data.NotebookBlockTrashTest
 java -cp "build:lib/*" myobjectnote.data.NotebookDocumentsTest
+java -cp "build:lib/*" myobjectnote.data.NotebookPlannerTest
 java --add-modules jdk.httpserver -cp 'build:lib/*' myobjectnote.data.NotebookHttpTest

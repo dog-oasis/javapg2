@@ -44,6 +44,7 @@ public final class TrashEntry {
             case "text": return "文章";
             case "image": return "画像";
             case "url": return "URL";
+            case "checklist": return "チェックリスト";
             default: return "資料";
         }
     }

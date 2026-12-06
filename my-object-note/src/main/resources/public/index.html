@@ -73,6 +73,16 @@
           <div class="welcome-index">01 <span>—</span> 365</div>
         </div>
 
+        <section class="home-task-section" aria-label="ホームのタスク管理">
+          <div class="home-section-title"><h2>今日のタスクとルーティン</h2><div class="home-task-save"><span id="home-task-status" role="status">読み込み中…</span><button type="button" class="soft-button" id="save-home-tasks">保存する</button></div></div>
+          <p id="home-task-help" class="block-help">変更は約1.5秒後に自動保存します。タスクは日付が変わっても残ります。ルーティンは毎日チェックだけを外します。</p>
+          <p id="home-task-error" class="hidden" role="alert"></p>
+          <div class="home-task-panels" id="home-task-panels" inert>
+            <section class="home-task-panel"><h3>今日のタスク</h3><div id="today-tasks"></div></section>
+            <section class="home-task-panel"><h3>毎日のルーティン</h3><div id="daily-routines"></div></section>
+          </div>
+        </section>
+
         <div class="home-section-title">
           <div><span class="section-kicker">YOUR NOTEBOOK</span><h2>ページをひらく</h2></div>
           <button class="text-button" id="home-add-page" type="button">＋ 新しいページ</button>
@@ -121,6 +131,7 @@
                 <button type="button" class="soft-button" id="add-text-block">＋ 文章を追加</button>
                 <button type="button" class="soft-button" id="add-image-block">＋ 画像ファイルを選ぶ</button>
                 <button type="button" class="soft-button" id="add-document-block">＋ 資料を追加</button>
+                <button type="button" class="soft-button" id="add-checklist-block">＋ チェックリストを追加</button>
                 <button type="button" class="soft-button" id="add-url-block">＋ リンクを追加</button>
               </div>
               <button type="button" class="soft-button" id="undo-block-delete" disabled>元に戻す</button>
@@ -147,7 +158,7 @@
           <label for="trash-search">ゴミ箱を検索<input id="trash-search" type="search" placeholder="名前・文章・URL・元の場所で検索" autocomplete="off"></label>
           <label for="trash-type-filter">種類<select id="trash-type-filter">
             <option value="all">すべて</option><option value="page">ページ</option><option value="note">ノート</option>
-            <option value="text">文章</option><option value="image">画像</option><option value="url">リンク</option><option value="document">資料</option>
+            <option value="text">文章</option><option value="image">画像</option><option value="url">リンク</option><option value="document">資料</option><option value="checklist">チェックリスト</option>
           </select></label>
           <label for="trash-sort">並び順<select id="trash-sort"><option value="newest">削除日時が新しい順</option><option value="oldest">削除日時が古い順</option></select></label>
         </div>
@@ -195,9 +206,11 @@
       <div id="delete-undo-notice" class="delete-undo-notice hidden" role="status"><span id="delete-undo-text"></span><button type="button" class="soft-button" id="undo-trash-deletion">元に戻す</button><button type="button" class="soft-button" id="dismiss-delete-undo">閉じる</button></div>
     </main>
   </div>
+  <script src="/checklist.js" defer></script>
   <script src="/blocks.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/autosave.js" defer></script>
   <script src="/trash.js" defer></script>
+  <script src="/home-tasks.js" defer></script>
 </body>
 </html>

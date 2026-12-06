@@ -304,6 +304,8 @@ def main():
                 client.call('Emulation.setDeviceMetricsOverride', {'width': 1400, 'height': 3000, 'deviceScaleFactor': 1, 'mobile': False})
                 client.call('Page.navigate', {'url': url})
                 client.wait("typeof state!=='undefined' && state.notes.length===2 && typeof saveEditor==='function'")
+                from planner_checks import check_planner
+                check_planner(client, folder, data / 'notebook.db', restart, drag_page)
                 check_autosave(client, folder, data / 'notebook.db', restart, url)
             finally:
                 if client:

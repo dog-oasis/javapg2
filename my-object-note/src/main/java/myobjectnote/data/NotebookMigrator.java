@@ -39,6 +39,7 @@ public final class NotebookMigrator {
             upgradeBlocks(database);
             upgradeTrash(database);
             upgradeBlockTrash(database);
+            upgradePlanner(database);
             SqliteNotebookRepository repository = new SqliteNotebookRepository(database);
             repository.load(); // 破損・未知のDBなら停止。TSVで上書きしない。
             return repository;
@@ -74,6 +75,34 @@ public final class NotebookMigrator {
         NotebookValidation.requireSame(data, repository.load());
         if (backup != null) System.out.println("TSVのバックアップとSQLiteへの移行が完了しました: " + backup);
         return repository;
+    }
+
+    private static void upgradePlanner(Path database) throws IOException {
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.resetOpenMode(org.sqlite.SQLiteOpenMode.CREATE); config.enforceForeignKeys(true); config.setBusyTimeout(1500);
+        config.setTransactionMode(org.sqlite.SQLiteConfig.TransactionMode.IMMEDIATE);
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties()); var sql = connection.createStatement()) {
+            try (var rows = sql.executeQuery("PRAGMA user_version")) { if (!rows.next() || rows.getInt(1) != 4) return; }
+            DatabaseSchema.check(connection, 4); DatabaseSchema.checkIntegrity(connection);
+            long revision = checkedRevision(connection);
+            NotebookData before = SqliteNotebookRepository.read(connection);
+            NotebookValidation.validate(before);
+            try (var rows = sql.executeQuery("SELECT value FROM app_meta WHERE key='initialized'")) {
+                if (!rows.next() || !(rows.getString(1).equals("0") || rows.getString(1).equals("1"))
+                        || (rows.getString(1).equals("0") && (!before.getPages().isEmpty() || !before.getNotes().isEmpty() || !before.getTrash().isEmpty())))
+                    throw new IOException("DBの初期化状態が不正です。変更せず停止します。");
+            }
+            NotebookBackup.beforePlannerUpgrade(database.getParent());
+            connection.setAutoCommit(false);
+            try {
+                DatabaseSchema.check(connection, 4);
+                if (checkedRevision(connection) != revision) throw new IOException("バックアップ中にDBが変更されました。別のアプリを終了してから再起動してください。");
+                DatabaseSchema.createPlanner(connection);
+                sql.executeUpdate("PRAGMA user_version=5");
+                NotebookValidation.requireSame(before, SqliteNotebookRepository.read(connection));
+                DatabaseSchema.checkIntegrity(connection); connection.setAutoCommit(true);
+            } catch (Exception exception) { try { sql.executeUpdate("ROLLBACK"); } catch (Exception rollback) { exception.addSuppressed(rollback); } throw exception; }
+        } catch (java.sql.SQLException exception) { throw new IOException("チェックリストと背景色の保存準備に失敗しました。元データとバックアップを保持しています。空き容量や保存先を確認して再起動してください。", exception); }
     }
 
     private static void upgradeBlockTrash(Path database) throws IOException {

@@ -147,10 +147,12 @@ public final class SqliteNotebookRepository implements NotebookRepository {
         List<Page> pages = new ArrayList<>();
         List<Note> notes = new ArrayList<>();
         Map<String, List<NoteBlock>> blocks = new HashMap<>();
+        int version;
+        try (Statement sql = connection.createStatement(); ResultSet rows = sql.executeQuery("PRAGMA user_version")) { version = rows.getInt(1); }
         try (Statement sql = connection.createStatement()) {
-            try (ResultSet rows = sql.executeQuery("SELECT note_id,id,type,heading,content,attachment_id FROM note_blocks ORDER BY list_order,id")) {
+            try (ResultSet rows = sql.executeQuery("SELECT note_id,id,type,heading,content,attachment_id," + (version >= 5 ? "background" : "''") + " FROM note_blocks ORDER BY list_order,id")) {
                 while (rows.next()) blocks.computeIfAbsent(rows.getString(1), key -> new ArrayList<>()).add(
-                        new NoteBlock(rows.getString(2), rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6)));
+                        new NoteBlock(rows.getString(2), rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6), rows.getString(7)));
             }
             try (ResultSet rows = sql.executeQuery("SELECT id, name, parent_id FROM pages ORDER BY list_order, id")) {
                 while (rows.next()) pages.add(new Page(rows.getString(1), rows.getString(2), rows.getString(3)));
@@ -241,7 +243,7 @@ public final class SqliteNotebookRepository implements NotebookRepository {
         for (Note note : before.getNotes()) oldNotes.put(note.getId(), note);
         try (PreparedStatement marker = connection.prepareStatement("UPDATE notes SET blocks_initialized=? WHERE id=?");
              PreparedStatement delete = connection.prepareStatement("DELETE FROM note_blocks WHERE note_id=?");
-             PreparedStatement insert = connection.prepareStatement("INSERT INTO note_blocks(note_id,id,type,heading,content,attachment_id,list_order) VALUES (?,?,?,?,?,?,?)")) {
+             PreparedStatement insert = connection.prepareStatement("INSERT INTO note_blocks(note_id,id,type,heading,content,attachment_id,list_order,background) VALUES (?,?,?,?,?,?,?,?)")) {
             for (Note note : after.getNotes()) {
                 Note previous = oldNotes.get(note.getId());
                 if (previous != null && NotebookValidation.blockValues(new NotebookData(new ArrayList<>(), java.util.List.of(previous))).equals(
@@ -252,7 +254,7 @@ public final class SqliteNotebookRepository implements NotebookRepository {
                 for (NoteBlock block : note.getBlocks()) {
                     insert.setString(1, note.getId()); insert.setString(2, block.getId()); insert.setString(3, block.getType());
                     insert.setString(4, block.getHeading()); insert.setString(5, block.getContent()); insert.setString(6, block.getAttachmentId());
-                    insert.setInt(7, order++); insert.executeUpdate();
+                    insert.setInt(7, order++); insert.setString(8, block.getBackground()); insert.executeUpdate();
                 }
             }
         }

@@ -20,8 +20,9 @@ public final class NotebookServer {
 
     public static void start(NotebookService service, int port) throws IOException {
         AttachmentStore attachments = new AttachmentStore(java.nio.file.Path.of("data"));
+        var homeTasks = new myobjectnote.data.HomeTaskStore(java.nio.file.Path.of("data/notebook.db"));
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/api/", exchange -> handleApi(exchange, service, attachments));
+        server.createContext("/api/", exchange -> handleApi(exchange, service, attachments, homeTasks));
         server.createContext("/attachments/", exchange -> {
             try {
                 if (!exchange.getRequestMethod().equals("GET")) { sendError(exchange, 405, "この操作は利用できません。"); return; }
@@ -54,10 +55,13 @@ public final class NotebookServer {
         System.out.println("終了するには、この画面で Ctrl+C を押してください。");
     }
 
-    private static void handleApi(HttpExchange exchange, NotebookService service, AttachmentStore attachments) throws IOException {
+    private static void handleApi(HttpExchange exchange, NotebookService service, AttachmentStore attachments, myobjectnote.data.HomeTaskStore homeTasks) throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
+            if (path.equals("/api/home-tasks") && method.equals("GET")) {
+                send(exchange, 200, "application/json; charset=UTF-8", homeTasksJson(homeTasks.load())); return;
+            }
             if (path.equals("/api/bootstrap") && method.equals("GET")) {
                 send(exchange, 200, "application/json; charset=UTF-8", bootstrapJson(service));
                 return;
@@ -85,6 +89,11 @@ public final class NotebookServer {
             }
             Map<String, String> form = readForm(exchange);
             switch (path) {
+                case "/api/home-tasks": {
+                    long version;
+                    try { version = Long.parseLong(form.getOrDefault("version", "")); } catch (NumberFormatException exception) { throw new IllegalArgumentException("保存情報を確認できません。入力をコピーして保管し、画面を開き直してください。"); }
+                    send(exchange, 200, "application/json; charset=UTF-8", homeTasksJson(homeTasks.save(form.get("tasks"), form.get("routines"), version, form.get("date")))); return;
+                }
                 case "/api/pages": {
                     String parentId = blankToNull(form.get("parentId"));
                     Page page = service.addPage(form.get("name"), parentId);
@@ -153,6 +162,8 @@ public final class NotebookServer {
                 default:
                     sendError(exchange, 404, "APIが見つかりません。");
             }
+        } catch (myobjectnote.data.HomeTaskStore.Conflict exception) {
+            sendError(exchange, 409, exception.getMessage());
         } catch (SaveConflict exception) {
             sendError(exchange, 409, "別の画面でノートが変更されています。入力内容は残しています。内容をコピーして保管し、別の画面での変更を確認してください。");
         } catch (NotebookService.NotFoundException exception) {
@@ -164,6 +175,11 @@ public final class NotebookServer {
         } catch (Exception exception) {
             sendError(exchange, 500, "処理に失敗しました。");
         }
+    }
+
+    private static String homeTasksJson(myobjectnote.data.HomeTaskStore.State state) {
+        return "{\"tasks\":" + Json.quote(state.tasks) + ",\"routines\":" + Json.quote(state.routines)
+                + ",\"date\":" + Json.quote(state.date) + ",\"version\":" + state.version + "}";
     }
 
     private static String attachmentJson(AttachmentStore.Attachment attachment) {
@@ -333,7 +349,7 @@ public final class NotebookServer {
             String heading = form.getOrDefault(prefix + "heading", ""), content = form.getOrDefault(prefix + "content", "");
             String attachmentId = blankToNull(form.get(prefix + "attachmentId"));
             if (id == null || !id.matches("[a-zA-Z0-9-]{1,80}") || !ids.add(id)
-                    || !java.util.List.of("text", "image", "url", "document").contains(type == null ? "" : type)
+                    || !java.util.List.of("text", "image", "url", "document", "checklist").contains(type == null ? "" : type)
                     || heading.length() > 200 || content.length() > 500_000)
                 throw new IllegalArgumentException("項目の形式が不正です。見出しは200文字以内にしてください。");
             if (id.startsWith("legacy-") && (!java.util.List.of("legacy-body", "legacy-memo", "legacy-reflection").contains(id) || !type.equals("text")))
@@ -352,7 +368,10 @@ public final class NotebookServer {
                     throw new IllegalArgumentException("画像と資料の種類が合いません。追加するボタンを選び直して、ファイルを追加してください。");
                 attachments.read(attachment);
             } else if (attachmentId != null) throw new IllegalArgumentException("この項目にはファイルを付けられません。「画像ファイルを選ぶ」または「資料を追加」から追加してください。");
-            blocks.add(new NoteBlock(id, type, heading, content, attachmentId));
+            String background = form.getOrDefault(prefix + "background", "");
+            if (!NoteBlock.validBackground(background)) throw new IllegalArgumentException("背景色を確認できません。色を選び直してから保存してください。");
+            if (type.equals("checklist")) myobjectnote.model.Checklist.parse(content);
+            blocks.add(new NoteBlock(id, type, heading, content, attachmentId, background));
         }
         return blocks;
     }
@@ -396,8 +415,8 @@ public final class NotebookServer {
         if (blocks.size() != note.getBlocks().size()) return false;
         for (int i = 0; i < blocks.size(); i++) {
             NoteBlock a = blocks.get(i), b = note.getBlocks().get(i);
-            if (!java.util.Arrays.asList(a.getId(), a.getType(), a.getHeading(), a.getContent(), a.getAttachmentId())
-                    .equals(java.util.Arrays.asList(b.getId(), b.getType(), b.getHeading(), b.getContent(), b.getAttachmentId()))) return false;
+            if (!java.util.Arrays.asList(a.getId(), a.getType(), a.getHeading(), a.getContent(), a.getAttachmentId(), a.getBackground())
+                    .equals(java.util.Arrays.asList(b.getId(), b.getType(), b.getHeading(), b.getContent(), b.getAttachmentId(), b.getBackground()))) return false;
         }
         return true;
     }
@@ -422,7 +441,9 @@ public final class NotebookServer {
             if (result.length() > 1) result.append(',');
             result.append("{\"id\":").append(Json.quote(block.getId())).append(",\"type\":").append(Json.quote(block.getType()))
                     .append(",\"heading\":").append(Json.quote(block.getHeading())).append(",\"content\":").append(Json.quote(block.getContent()))
-                    .append(",\"attachmentId\":").append(Json.quote(block.getAttachmentId())).append('}');
+                    .append(",\"attachmentId\":").append(Json.quote(block.getAttachmentId()));
+            if (!block.getBackground().isEmpty()) result.append(",\"background\":").append(Json.quote(block.getBackground()));
+            result.append('}');
         }
         return result.append(']').toString();
     }

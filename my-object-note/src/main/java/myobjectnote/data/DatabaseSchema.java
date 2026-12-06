@@ -26,12 +26,13 @@ public final class DatabaseSchema {
             sql.executeUpdate("PRAGMA application_id = " + APPLICATION_ID);
             createBlocks(connection);
             createTrash(connection);
-            sql.executeUpdate("PRAGMA user_version = 4");
+            createPlanner(connection);
+            sql.executeUpdate("PRAGMA user_version = 5");
         }
     }
 
     static void check(Connection connection) throws SQLException {
-        check(connection, 4);
+        check(connection, 5);
     }
 
     static void check(Connection connection, int version) throws SQLException {
@@ -65,6 +66,17 @@ public final class DatabaseSchema {
                     + "attachment_id TEXT REFERENCES attachments(id), list_order INTEGER NOT NULL CHECK(list_order >= 0), "
                     + "PRIMARY KEY(note_id,id))");
             sql.executeUpdate("CREATE INDEX blocks_note ON note_blocks(note_id,list_order)");
+        }
+    }
+
+    static void createPlanner(Connection connection) throws SQLException {
+        boolean hasColor = false;
+        try (Statement sql = connection.createStatement(); ResultSet rows = sql.executeQuery("PRAGMA table_info(note_blocks)")) {
+            while (rows.next()) if (rows.getString("name").equals("background")) hasColor = true;
+        }
+        try (Statement sql = connection.createStatement()) {
+            if (!hasColor) sql.executeUpdate("ALTER TABLE note_blocks ADD COLUMN background TEXT NOT NULL DEFAULT ''");
+            sql.executeUpdate("CREATE TABLE IF NOT EXISTS home_tasks_state (id INTEGER PRIMARY KEY CHECK(id=1), tasks TEXT NOT NULL, routines TEXT NOT NULL, routine_date TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>=0))");
         }
     }
 

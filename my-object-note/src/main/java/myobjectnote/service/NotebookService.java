@@ -242,7 +242,7 @@ public final class NotebookService {
             for (NoteBlock block : notes.get(index).getBlocks()) {
                 String content = block.getId().equals("legacy-body") ? value(body) : block.getId().equals("legacy-memo") ? value(memo)
                         : block.getId().equals("legacy-reflection") ? value(reflection) : block.getContent();
-                blocks.add(new NoteBlock(block.getId(), block.getType(), block.getHeading(), content, block.getAttachmentId()));
+                blocks.add(new NoteBlock(block.getId(), block.getType(), block.getHeading(), content, block.getAttachmentId(), block.getBackground()));
             }
         }
         Note note = new Note(id, pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis(), blocks, initialized);
@@ -315,7 +315,7 @@ public final class NotebookService {
         }
         String restoredId = block.getId();
         if (blocks.stream().anyMatch(item -> item.getId().equals(restoredId)))
-            block = new NoteBlock(UUID.randomUUID().toString(), block.getType(), block.getHeading(), block.getContent(), block.getAttachmentId());
+            block = new NoteBlock(UUID.randomUUID().toString(), block.getType(), block.getHeading(), block.getContent(), block.getAttachmentId(), block.getBackground());
         blocks.add(position, block);
         String body = target.getBody(), memo = target.getMemo(), reflection = target.getReflection();
         if (block.getId().equals("legacy-body")) body = block.getContent();

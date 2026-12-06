@@ -136,7 +136,7 @@ public final class NotebookTrashTest {
                 check(Arrays.equals(new AttachmentStore(backup).read(new AttachmentStore(backup).find(image)), NotebookBlocksTest.image()), "migration backup lost image");
             }
             NotebookMigrator.open(folder);
-            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 2, "migration backup repeated"); }
+            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 3, "migration backup repeated"); }
         });
         test("v2 backup failure leaves schema, notes and images untouched", folder -> {
             var service = seeded(folder); String image = picture(folder, service, "note");

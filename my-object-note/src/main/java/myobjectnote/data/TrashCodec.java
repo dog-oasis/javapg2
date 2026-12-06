@@ -26,7 +26,8 @@ public final class TrashCodec {
     public static byte[] encode(TrashEntry entry) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
-            out.writeInt(entry.getType().equals("block") ? 2 : 1); text(out, entry.getId()); text(out, entry.getType()); text(out, entry.getRootId()); text(out, entry.getOriginalParentId()); out.writeLong(entry.getDeletedAt());
+            boolean colors = entry.getNotes().stream().flatMap(note -> note.getBlocks().stream()).anyMatch(block -> !block.getBackground().isEmpty());
+            out.writeInt(colors ? 3 : entry.getType().equals("block") ? 2 : 1); text(out, entry.getId()); text(out, entry.getType()); text(out, entry.getRootId()); text(out, entry.getOriginalParentId()); out.writeLong(entry.getDeletedAt());
             out.writeInt(entry.getPages().size());
             for (int i = 0; i < entry.getPages().size(); i++) {
                 Page page = entry.getPages().get(i); out.writeInt(entry.getPagePositions().get(i));
@@ -40,6 +41,7 @@ public final class TrashCodec {
                 out.writeInt(note.getBlocks().size());
                 for (NoteBlock block : note.getBlocks()) {
                     text(out, block.getId()); text(out, block.getType()); text(out, block.getHeading()); text(out, block.getContent()); text(out, block.getAttachmentId());
+                    if (colors) text(out, block.getBackground());
                 }
             }
             if (entry.getType().equals("block")) {
@@ -52,7 +54,7 @@ public final class TrashCodec {
     public static TrashEntry decode(byte[] bytes) throws IOException {
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
             int version = input.readInt();
-            if (version != 1 && version != 2) throw new IOException("未対応のゴミ箱データです。");
+            if (version != 1 && version != 2 && version != 3) throw new IOException("未対応のゴミ箱データです。");
             String id = text(input), type = text(input), rootId = text(input), parentId = text(input); long deletedAt = input.readLong();
             var pages = new ArrayList<Page>(); var pagePositions = new ArrayList<Integer>();
             int pageCount = count(input);
@@ -64,11 +66,11 @@ public final class TrashCodec {
                 String noteId = text(input), pageId = text(input), title = text(input), body = text(input), memo = text(input), reflection = text(input);
                 long updatedAt = input.readLong(); boolean initialized = input.readBoolean();
                 var blocks = new ArrayList<NoteBlock>(); int blockCount = count(input);
-                for (int j = 0; j < blockCount; j++) blocks.add(new NoteBlock(text(input), text(input), text(input), text(input), text(input)));
+                for (int j = 0; j < blockCount; j++) blocks.add(new NoteBlock(text(input), text(input), text(input), text(input), text(input), version == 3 ? text(input) : ""));
                 notes.add(new Note(noteId, pageId, title, body, memo, reflection, updatedAt, blocks, initialized));
             }
             var order = new ArrayList<String>();
-            if (version == 2) { int size = count(input); for (int i = 0; i < size; i++) order.add(text(input)); }
+            if (version == 2 || (version == 3 && type.equals("block"))) { int size = count(input); for (int i = 0; i < size; i++) order.add(text(input)); }
             if (input.available() != 0) throw new IOException("ゴミ箱に余分なデータがあります。");
             return new TrashEntry(id, type, rootId, parentId, deletedAt, pages, notes, pagePositions, notePositions, order);
         } catch (RuntimeException exception) { throw new IOException("ゴミ箱を読み込めません。上書きせず停止します。", exception); }

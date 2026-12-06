@@ -14,7 +14,7 @@ function pageDraftsForTrash(pageIds) {
     const prefix = `draft.${count++}.`;
     const legacy = (name) => draft.blocks.find((block) => block.id === `legacy-${name}`)?.content || "";
     const fields = { id: note.id, title: draft.title, body: legacy("body"), memo: legacy("memo"), reflection: legacy("reflection"), blockCount: draft.blocks.length };
-    draft.blocks.forEach((block, index) => { for (const field of ["id", "type", "heading", "content", "attachmentId"]) fields[`block.${index}.${field}`] = block[field] || ""; });
+    draft.blocks.forEach((block, index) => { for (const field of ["id", "type", "heading", "content", "attachmentId", "background"]) fields[`block.${index}.${field}`] = block[field] || ""; });
     for (const [key, value] of Object.entries(fields)) values[prefix + key] = value;
   }
   return { ...values, draftCount: count };
@@ -65,14 +65,14 @@ function trashBlocks(note) {
 function trashEntryType(entry) {
   if (entry.type !== "block") return entry.type;
   const type = entry.notes[0].blocks[0].type;
-  return ["text", "image", "url"].includes(type) ? type : "document";
+  return ["text", "image", "url", "checklist"].includes(type) ? type : "document";
 }
 
 function trashSearchText(entry) {
   const words = [entry.name, entry.kindLabel, entry.location, ...entry.pages.map(page => page.name)];
   for (const note of entry.notes) {
     words.push(note.title);
-    for (const block of trashBlocks(note)) words.push(block.heading, block.content);
+    for (const block of trashBlocks(note)) words.push(block.heading, block.type === "checklist" ? checklistDecode(block.content).map(item => item.text).join(" ") : block.content);
   }
   for (const file of entry.attachments) words.push(file.name, file.mediaType);
   return words.join(" ").normalize("NFKC").toLocaleLowerCase("ja");
@@ -97,7 +97,8 @@ function trashImage(block) {
 
 function trashBlockPreview(block, entry) {
   const section = trashElement("section", "trash-block-preview");
-  section.append(trashElement("h4", "", block.heading || ({ text: "文章", image: "画像", url: "リンク" }[block.type] || "資料")));
+  applyBlockBackground(section, block.background);
+  section.append(trashElement("h4", "", block.heading || ({ text: "文章", image: "画像", url: "リンク", checklist: "チェックリスト" }[block.type] || "資料")));
   if (block.type === "image") section.append(trashImage(block));
   else if (block.type === "url") {
     const address = trashElement("p", "trash-full-text", block.content || "アドレス未登録");
@@ -110,6 +111,8 @@ function trashBlockPreview(block, entry) {
       }
     } catch { /* Stored text remains visible even for an unsupported address. */ }
     section.append(address);
+  } else if (block.type === "checklist") {
+    section.append(checklistView(block.content));
   } else if (block.type === "document") {
     const file = entry.attachments.find(file => file.id === block.attachmentId);
     if (file) section.append(documentFileView(block.attachmentId, file));
@@ -168,6 +171,7 @@ function trashCardPreview(entry) {
   const links = blocks.filter(block => block.type === "url");
   for (const link of links.slice(0, 2)) preview.append(trashBlockPreview(link, entry));
   for (const document of blocks.filter(block => block.type === "document").slice(0, 3)) preview.append(trashBlockPreview(document, entry));
+  for (const checklist of blocks.filter(block => block.type === "checklist").slice(0, 2)) preview.append(trashBlockPreview(checklist, entry));
   const images = blocks.filter(block => block.type === "image");
   if (images.length) {
     const thumbnails = trashElement("div", "trash-thumbnails");

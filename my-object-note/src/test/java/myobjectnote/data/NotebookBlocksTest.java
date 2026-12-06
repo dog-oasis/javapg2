@@ -30,7 +30,7 @@ public final class NotebookBlocksTest {
                 }
             }
             NotebookMigrator.open(folder);
-            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 3, "migration repeated"); }
+            try (var files = Files.list(folder.resolve("backups"))) { check(files.count() == 4, "migration repeated"); }
         });
         test("v1 backup failure preserves original DB", folder -> {
             var repository = NotebookMigrator.open(folder); repository.save(seed());

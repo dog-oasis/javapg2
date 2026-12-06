@@ -25,5 +25,7 @@ java -cp "build;lib/*" myobjectnote.data.NotebookBlockTrashTest
 if errorlevel 1 exit /b 1
 java -cp "build;lib/*" myobjectnote.data.NotebookDocumentsTest
 if errorlevel 1 exit /b 1
+java -cp "build;lib/*" myobjectnote.data.NotebookPlannerTest
+if errorlevel 1 exit /b 1
 java --add-modules jdk.httpserver -cp "build;lib/*" myobjectnote.data.NotebookHttpTest
 exit /b %errorlevel%

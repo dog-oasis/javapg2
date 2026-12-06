@@ -132,6 +132,7 @@ async function saveEditor(drain = true, forceCreate = false) {
 
 // Keep the fast path synchronous for ordinary clean navigation; queued clicks use the latest target.
 function navigateEditor(action) {
+  if (typeof homeNeedsSave === "function" && homeNeedsSave()) return navigateHomeTasks(action);
   if (noteSaving || pageSaving || trashSaving || editorOperationPending) return Promise.resolve(false);
   rememberBlockDraft();
   if (!navigationPromise && !editorIsDirty() && !autoSaveInFlight && !activeImageUploads) {
@@ -159,7 +160,10 @@ async function prepareEditorOperation() {
   if (navigationPromise || noteSaving || pageSaving || trashSaving || editorOperationPending) return false;
   editorOperationPending = true;
   noteForm.inert = true;
-  try { return await saveEditor(true); }
+  try {
+    if (typeof homeNeedsSave === "function" && homeNeedsSave() && !(await saveHomeTasks(true))) return false;
+    return await saveEditor(true);
+  }
   finally { noteForm.inert = false; editorOperationPending = false; }
 }
 
