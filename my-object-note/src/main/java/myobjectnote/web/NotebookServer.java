@@ -21,8 +21,9 @@ public final class NotebookServer {
     public static void start(NotebookService service, int port) throws IOException {
         AttachmentStore attachments = new AttachmentStore(java.nio.file.Path.of("data"));
         var homeTasks = new myobjectnote.data.HomeTaskStore(java.nio.file.Path.of("data/notebook.db"));
+        var appearance = new myobjectnote.data.AppearanceStore(java.nio.file.Path.of("data/notebook.db"));
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/api/", exchange -> handleApi(exchange, service, attachments, homeTasks));
+        server.createContext("/api/", exchange -> handleApi(exchange, service, attachments, homeTasks, appearance));
         server.createContext("/attachments/", exchange -> {
             try {
                 if (!exchange.getRequestMethod().equals("GET")) { sendError(exchange, 405, "この操作は利用できません。"); return; }
@@ -55,10 +56,11 @@ public final class NotebookServer {
         System.out.println("終了するには、この画面で Ctrl+C を押してください。");
     }
 
-    private static void handleApi(HttpExchange exchange, NotebookService service, AttachmentStore attachments, myobjectnote.data.HomeTaskStore homeTasks) throws IOException {
+    private static void handleApi(HttpExchange exchange, NotebookService service, AttachmentStore attachments, myobjectnote.data.HomeTaskStore homeTasks, myobjectnote.data.AppearanceStore appearance) throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
+            if (path.equals("/api/appearance") && method.equals("GET")) { send(exchange, 200, "application/json; charset=UTF-8", appearanceJson(appearance.read())); return; }
             if (path.equals("/api/home-tasks") && method.equals("GET")) {
                 send(exchange, 200, "application/json; charset=UTF-8", homeTasksJson(homeTasks.load())); return;
             }
@@ -89,6 +91,12 @@ public final class NotebookServer {
             }
             Map<String, String> form = readForm(exchange);
             switch (path) {
+                case "/api/appearance": {
+                    long version;
+                    try { version = Long.parseLong(form.getOrDefault("version", "")); } catch (NumberFormatException exception) { throw new IllegalArgumentException("保存情報を確認できません。設定を開き直してください。"); }
+                    var proposed = new myobjectnote.data.AppearanceStore.State(form.get("accent"), form.get("mode"), form.get("font"), form.get("image"), form.getOrDefault("icons", ""), version);
+                    send(exchange, 200, "application/json; charset=UTF-8", appearanceJson(appearance.save(proposed))); return;
+                }
                 case "/api/home-tasks": {
                     long version;
                     try { version = Long.parseLong(form.getOrDefault("version", "")); } catch (NumberFormatException exception) { throw new IllegalArgumentException("保存情報を確認できません。入力をコピーして保管し、画面を開き直してください。"); }
@@ -162,6 +170,8 @@ public final class NotebookServer {
                 default:
                     sendError(exchange, 404, "APIが見つかりません。");
             }
+        } catch (myobjectnote.data.AppearanceStore.Conflict exception) {
+            sendError(exchange, 409, exception.getMessage());
         } catch (myobjectnote.data.HomeTaskStore.Conflict exception) {
             sendError(exchange, 409, exception.getMessage());
         } catch (SaveConflict exception) {
@@ -175,6 +185,11 @@ public final class NotebookServer {
         } catch (Exception exception) {
             sendError(exchange, 500, "処理に失敗しました。");
         }
+    }
+
+    private static String appearanceJson(myobjectnote.data.AppearanceStore.State state) {
+        return "{\"accent\":" + Json.quote(state.accent) + ",\"mode\":" + Json.quote(state.mode) + ",\"font\":" + Json.quote(state.font)
+                + ",\"image\":" + Json.quote(state.image) + ",\"icons\":" + Json.quote(state.icons) + ",\"version\":" + state.version + "}";
     }
 
     private static String homeTasksJson(myobjectnote.data.HomeTaskStore.State state) {

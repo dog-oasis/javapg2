@@ -6,12 +6,14 @@
   <meta name="theme-color" content="#fcfaf7">
   <title>My Object Note</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/business.css">
 </head>
 <body>
+  <button type="button" id="menu-overlay" class="menu-overlay" aria-label="メニューを閉じる" hidden></button>
   <div class="app-shell">
     <aside class="sidebar" aria-label="サイドメニュー">
       <a class="brand" href="#home" aria-label="My Object Note ホーム">
-        <span class="brand-mark"><img src="/images/shimaenaga.svg" alt=""></span>
+        <span class="brand-mark" aria-hidden="true">M</span>
         <span class="brand-name">My Object <strong>Note</strong></span>
       </a>
 
@@ -33,45 +35,31 @@
       <button class="nav-link" id="trash-button" type="button"><span class="nav-icon">♲</span><span>ゴミ箱</span></button>
 
       <div class="sidebar-bottom">
-        <div class="quote-card">
-          <span class="quote-mark">“</span>
-          <p>余白の中に、<br>今日の小さな発見を。</p>
-          <span class="quote-leaf">✳</span>
-        </div>
-        <div class="profile-row">
-          <span class="avatar">m</span>
-          <span class="profile-copy"><strong>My space</strong><small>自分だけのノート</small></span>
-          <span class="profile-dots">•••</span>
-        </div>
+        <button class="nav-link" id="settings-button" type="button"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
+        <p class="workspace-caption">PERSONAL WORKSPACE</p>
       </div>
     </aside>
 
     <main class="main-area">
       <header class="topbar">
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-label="メニューを開く" aria-expanded="false">☰</button>
         <div class="breadcrumbs" id="breadcrumbs"><span>わたしの場所</span><span class="crumb-separator">/</span><strong>ホーム</strong></div>
         <div class="topbar-actions">
           <span class="saved-indicator"><i></i> 変更はこの端末に保存されます</span>
-          <button class="avatar small-avatar" type="button" title="My space">m</button>
+          <button type="button" class="topbar-settings" id="topbar-settings" aria-label="表示設定を開く">設定</button>
         </div>
       </header>
 
       <section id="home-view" class="home-view" aria-labelledby="welcome-title">
         <div class="welcome-card">
           <div class="welcome-copy">
-            <div class="eyebrow"><span class="sun-icon">☼</span> YOUR QUIET SPACE</div>
-            <h1 id="welcome-title">白樺の森から始まる、<br><span>私の一日。</span></h1>
-            <p>考えごとも、学んだことも。<br>ここにそっと書き留めておこう。</p>
-            <button class="primary-button" id="home-new-note" type="button"><span>＋</span> ノートを書く</button>
+            <div class="eyebrow">MY WORKSPACE</div>
+            <h1 id="welcome-title">ホーム</h1>
+            <p>今日のタスクと、必要なノートをひとつの場所に。</p>
           </div>
-          <div class="welcome-art" aria-hidden="true">
-            <span class="art-sun"></span>
-            <span class="art-caption">a little note<br>for today</span>
-            <img src="/images/shimaenaga.svg" alt="" class="hero-bird">
-            <span class="art-flower flower-one">✳</span><span class="art-flower flower-two">✳</span>
-            <span class="art-branch branch-one"></span><span class="art-branch branch-two"></span>
-          </div>
-          <div class="welcome-index">01 <span>—</span> 365</div>
+          <button class="primary-button" id="home-new-note" type="button">＋ ノートを書く</button>
         </div>
+        <figure class="home-banner" id="home-banner"><img id="home-banner-image" src="/images/home/desk.svg" alt="ホームを飾るデスクのイラスト"></figure>
 
         <section class="home-task-section" aria-label="ホームのタスク管理">
           <div class="home-section-title"><h2>今日のタスクとルーティン</h2><div class="home-task-save"><span id="home-task-status" role="status">読み込み中…</span><button type="button" class="soft-button" id="save-home-tasks">保存する</button></div></div>
@@ -94,7 +82,7 @@
           <span id="recent-count" class="muted-caption"></span>
         </div>
         <div id="recent-notes" class="recent-notes"></div>
-        <footer class="home-footer"><span>Take your time.</span><span>✳</span><span>Make it yours.</span></footer>
+        <footer class="home-footer"><span>My Object Note</span><span>この端末のワークスペース</span></footer>
       </section>
 
       <section id="page-view" class="page-view hidden" aria-label="ページのノート">
@@ -109,7 +97,7 @@
           </aside>
           <section id="editor-panel" class="editor-panel" aria-label="ノート編集">
             <div id="editor-empty" class="editor-empty">
-              <div class="empty-illustration"><span>✎</span><i>✳</i></div>
+              <div class="empty-illustration" aria-hidden="true">▤</div>
               <h2>ここから書きはじめよう</h2>
               <p>ノートを選ぶか、新しいノートを作成できます。</p>
               <button class="soft-button" id="empty-new-note" type="button">＋ ノートを作成</button>
@@ -141,7 +129,7 @@
               <p id="block-error" class="hidden" role="alert"></p>
               <p id="image-upload-status" role="status" aria-live="polite"></p>
               <p id="block-undo-status" class="block-help" role="status" aria-live="polite"></p>
-              <div class="editor-footnote"><span>✦</span> 自分のペースで、少しずつ。</div>
+
               <div class="note-danger-zone"><button class="delete-note-button hidden" id="delete-note-button" type="button" title="削除するとゴミ箱へ移動し、30日間は復元できます">削除</button></div>
             </form>
           </section>
@@ -202,6 +190,24 @@
         <button type="button" id="close-image-preview" class="soft-button">閉じる</button>
         <img id="image-preview" alt="">
       </dialog>
+      <dialog id="appearance-dialog" class="appearance-dialog" aria-labelledby="appearance-title">
+        <form id="appearance-form">
+          <header class="settings-header"><div><p class="eyebrow">WORKSPACE SETTINGS</p><h2 id="appearance-title">表示とカスタマイズ</h2></div><button type="button" class="soft-button" id="close-appearance" aria-label="設定を閉じる">閉じる</button></header>
+          <p class="settings-help">変更はすぐにプレビューできます。「保存して適用」で確定します。ノートの内容や項目の順番は変わりません。</p>
+          <p id="appearance-error" class="hidden" role="alert"></p>
+          <div class="settings-layout" id="appearance-controls">
+            <div class="settings-fields">
+              <fieldset><legend>表示モード</legend><label for="appearance-mode">明るさ<select id="appearance-mode"><option value="light">ライト</option><option value="dark">ダーク</option><option value="system">端末に合わせる</option></select></label></fieldset>
+              <fieldset><legend>アクセントカラー</legend><div id="accent-presets"></div><div class="custom-color-row"><label for="appearance-picker">自由に選ぶ<input type="color" id="appearance-picker" value="#49382b"></label><label for="appearance-hex">カラーコード<input type="text" id="appearance-hex" value="#49382b" pattern="#[0-9a-fA-F]{6}" maxlength="7" required autocomplete="off" spellcheck="false"></label></div><p class="settings-help">文字の色は、読みやすくなるよう自動で調整します。</p></fieldset>
+              <fieldset><legend>文字サイズ</legend><label for="appearance-font">文字の大きさ<select id="appearance-font"><option value="standard">標準（本文16px）</option><option value="large">大（本文18px）</option><option value="xlarge">特大（本文20px）</option></select></label></fieldset>
+              <fieldset><legend>ホーム画像</legend><label for="appearance-image">飾る画像<select id="appearance-image"><option value="none">画像なし</option><option value="nature">自然</option><option value="flowers">花</option><option value="city">都会</option><option value="desk">デスク</option><option value="custom" hidden>自分の画像</option></select></label><label class="image-file-label" for="appearance-image-file">自分の写真・画像を選ぶ<input type="file" id="appearance-image-file" accept="image/png,image/jpeg,image/gif"></label><p class="settings-help">PNG・JPEG・GIF、10MBまで。元の画像をコピーして保存します。標準の4枚はこのアプリ用のオリジナル素材です。</p></fieldset>
+              <fieldset><legend>ページのアイコン</legend><label for="appearance-page">ページ<select id="appearance-page"></select></label><label for="appearance-icon">アイコン<select id="appearance-icon"></select></label><p class="settings-help">「アイコンなし」も選べます。ページごとに設定できます。</p></fieldset>
+            </div>
+            <aside class="appearance-preview" aria-label="設定のプレビュー"><h3>プレビュー</h3><img id="appearance-preview-image" src="/images/home/desk.svg" alt="選択したホーム画像"><div class="preview-note"><span class="preview-caption">MY NOTE</span><h4>仕事のアイデア</h4><p>読みやすい文字と、整理されたワークスペース。</p><button class="primary-button" type="button" tabindex="-1" aria-disabled="true">ボタンの表示例</button></div></aside>
+          </div>
+          <footer class="settings-footer"><button type="button" class="soft-button" id="reset-appearance">初期設定に戻す</button><span id="appearance-status" role="status"></span><div><button type="button" class="soft-button" id="cancel-appearance">キャンセル</button><button type="submit" class="save-button" id="save-appearance">保存して適用</button></div></footer>
+        </form>
+      </dialog>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
       <div id="delete-undo-notice" class="delete-undo-notice hidden" role="status"><span id="delete-undo-text"></span><button type="button" class="soft-button" id="undo-trash-deletion">元に戻す</button><button type="button" class="soft-button" id="dismiss-delete-undo">閉じる</button></div>
     </main>
@@ -212,5 +218,6 @@
   <script src="/autosave.js" defer></script>
   <script src="/trash.js" defer></script>
   <script src="/home-tasks.js" defer></script>
+  <script src="/appearance.js" defer></script>
 </body>
 </html>

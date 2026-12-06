@@ -20,8 +20,9 @@ final class AttachmentRetirement {
             String name;
             try (PreparedStatement sql = connection.prepareStatement("SELECT stored_name FROM attachments WHERE id=? "
                     + "AND NOT EXISTS(SELECT 1 FROM note_blocks WHERE attachment_id=?) "
-                    + "AND NOT EXISTS(SELECT 1 FROM trash_attachment_refs WHERE attachment_id=?)")) {
-                sql.setString(1, id); sql.setString(2, id); sql.setString(3, id);
+                    + "AND NOT EXISTS(SELECT 1 FROM trash_attachment_refs WHERE attachment_id=?) "
+                    + "AND NOT EXISTS(SELECT 1 FROM app_meta WHERE key='appearance.image' AND value='attachment:' || ?)")) {
+                sql.setString(1, id); sql.setString(2, id); sql.setString(3, id); sql.setString(4, id);
                 try (ResultSet rows = sql.executeQuery()) { if (!rows.next()) continue; name = rows.getString(1); }
             }
             checkName(name);

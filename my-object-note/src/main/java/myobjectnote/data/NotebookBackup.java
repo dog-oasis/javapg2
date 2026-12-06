@@ -53,7 +53,7 @@ public final class NotebookBackup {
             }
         } catch (SQLException exception) { throw new IOException("画像のバックアップに失敗しました。元データは変更していません。", exception); }
         // 完了印は全画像・DBの再読み込みを検証してから作る。失敗したフォルダには作らない。
-        if (version == 5) { new SqliteNotebookRepository(copy).load(); new HomeTaskStore(copy).read(); }
+        if (version == 5) { new SqliteNotebookRepository(copy).load(); new HomeTaskStore(copy).read(); new AppearanceStore(copy).read(); }
         else try (var connection = DriverManager.getConnection("jdbc:sqlite:" + copy, config.toProperties())) {
             DatabaseSchema.check(connection, version); DatabaseSchema.checkIntegrity(connection);
             NotebookValidation.validate(SqliteNotebookRepository.read(connection, version >= 3));

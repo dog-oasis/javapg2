@@ -38,11 +38,8 @@ function findPage(id) { return state.pages.find((page) => page.id === id); }
 function notesForPage(id) { return state.notes.filter((note) => note.pageId === id); }
 function childPages(parentId) { return state.pages.filter((page) => (page.parentId || null) === parentId); }
 function filtered(value) { return !state.query || value.toLocaleLowerCase().includes(state.query.toLocaleLowerCase()); }
-function pageIcon(name) {
-  const icons = ["▤", "✿", "◷", "⌁", "✎", "▧"];
-  let total = 0;
-  for (const char of name) total += char.charCodeAt(0);
-  return icons[total % icons.length];
+function pageIcon(name, id) {
+  return typeof customizedPageIcon === "function" ? customizedPageIcon(id) : "▤";
 }
 function formatDate(timestamp) {
   return new Intl.DateTimeFormat("ja-JP", { month: "short", day: "numeric" }).format(new Date(timestamp));
@@ -78,7 +75,7 @@ function renderTree() {
       const open = document.createElement("button");
       open.className = "tree-page-name";
       open.type = "button";
-      const icon = document.createElement("span"); icon.className = "page-emoji"; icon.textContent = pageIcon(page.name);
+      const icon = document.createElement("span"); icon.className = "page-emoji"; icon.textContent = pageIcon(page.name, page.id);
       const label = document.createElement("span"); label.textContent = page.name;
       open.append(icon, label);
       open.addEventListener("click", () => openPage(page.id));
@@ -175,7 +172,7 @@ function renderHome() {
   }
   for (const page of visiblePages) {
     const card = document.createElement("button"); card.type = "button"; card.className = "home-page-card";
-    const icon = document.createElement("span"); icon.className = "home-page-icon"; icon.textContent = pageIcon(page.name);
+    const icon = document.createElement("span"); icon.className = "home-page-icon"; icon.textContent = pageIcon(page.name, page.id);
     const copy = document.createElement("span"); copy.className = "home-page-copy";
     const title = document.createElement("strong"); title.textContent = page.name;
     const count = document.createElement("small"); count.textContent = `${notesForPage(page.id).length} 件のノート`;
