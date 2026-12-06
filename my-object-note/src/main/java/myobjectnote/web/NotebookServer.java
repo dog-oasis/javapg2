@@ -101,18 +101,34 @@ public final class NotebookServer {
                     return;
                 case "/api/pages/delete":
                     service.deletePageWithDrafts(form.get("id"), pageDraftsForTrash(service, form, attachments));
-                    send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
+                    send(exchange, 200, "application/json; charset=UTF-8", deletedJson(service, form.get("id"), "page"));
                     return;
                 case "/api/notes": {
                     var blocks = readBlocks(form, attachments);
-                    Note note = service.addNote(form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"),
-                            blocks);
-                    send(exchange, 201, "application/json; charset=UTF-8", noteJson(note));
+                    synchronized (service) {
+                        String clientId = blankToNull(form.get("clientNoteId"));
+                        Note existing = clientId == null ? null : service.getNotes().stream().filter(note -> note.getId().equals(clientId)).findFirst().orElse(null);
+                        if (existing != null) {
+                            if (!sameCreateRequest(existing, form, blocks)) throw new SaveConflict();
+                            send(exchange, 200, "application/json; charset=UTF-8", noteJson(existing)); return;
+                        }
+                        Note note = clientId == null
+                                ? service.addNote(form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), blocks)
+                                : service.addNote(form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), blocks, clientId);
+                        send(exchange, 201, "application/json; charset=UTF-8", noteJson(note));
+                    }
                     return;
                 }
                 case "/api/notes/update": {
-                    Note note = service.updateNote(form.get("id"), form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), readBlocks(form, attachments), readDeletedBlocks(form, attachments));
-                    send(exchange, 200, "application/json; charset=UTF-8", noteJson(note));
+                    synchronized (service) {
+                        if (form.containsKey("baseVersion")) {
+                            Note original = service.getNotes().stream().filter(note -> note.getId().equals(form.get("id"))).findFirst()
+                                    .orElseThrow(() -> new NotebookService.NotFoundException("ノートが削除されています。入力内容は残しています。ゴミ箱と他の画面での操作を確認してください。"));
+                            if (!noteVersion(original).equals(form.get("baseVersion"))) throw new SaveConflict();
+                        }
+                        Note note = service.updateNote(form.get("id"), form.get("pageId"), form.get("title"), form.get("body"), form.get("memo"), form.get("reflection"), readBlocks(form, attachments), readDeletedBlocks(form, attachments));
+                        send(exchange, 200, "application/json; charset=UTF-8", noteJson(note));
+                    }
                     return;
                 }
                 case "/api/notes/reorder":
@@ -121,7 +137,7 @@ public final class NotebookServer {
                     return;
                 case "/api/notes/delete":
                     service.deleteNote(form.get("id"), draftForTrash(service, form, attachments, form.get("id")));
-                    send(exchange, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
+                    send(exchange, 200, "application/json; charset=UTF-8", deletedJson(service, form.get("id"), "note"));
                     return;
                 case "/api/trash/restore":
                     service.restoreTrash(form.get("id"), blankToNull(form.get("destination")));
@@ -137,6 +153,8 @@ public final class NotebookServer {
                 default:
                     sendError(exchange, 404, "APIが見つかりません。");
             }
+        } catch (SaveConflict exception) {
+            sendError(exchange, 409, "別の画面でノートが変更されています。入力内容は残しています。内容をコピーして保管し、別の画面での変更を確認してください。");
         } catch (NotebookService.NotFoundException exception) {
             sendError(exchange, 404, exception.getMessage());
         } catch (IllegalArgumentException exception) {
@@ -152,6 +170,12 @@ public final class NotebookServer {
         return "{\"id\":" + Json.quote(attachment.id) + ",\"name\":" + Json.quote(attachment.name)
                 + ",\"mediaType\":" + Json.quote(attachment.mediaType) + ",\"size\":" + attachment.size
                 + ",\"previewable\":" + DocumentFormats.canPreview(attachment.mediaType) + "}";
+    }
+
+    private static String deletedJson(NotebookService service, String rootId, String type) {
+        String id = null;
+        for (var entry : service.getTrash()) if (entry.getType().equals(type) && entry.getRootId().equals(rootId)) id = entry.getId();
+        return "{\"ok\":true,\"trashId\":" + Json.quote(id) + "}";
     }
 
     private static Note draftForTrash(NotebookService service, Map<String, String> form, AttachmentStore attachments, String id) throws IOException {
@@ -357,6 +381,35 @@ public final class NotebookServer {
     }
 
     private static String noteJson(Note note) {
+        String json = noteContentJson(note);
+        return json.substring(0, json.length() - 1) + ",\"version\":" + Json.quote(noteVersion(note)) + "}";
+    }
+
+    private static final class SaveConflict extends RuntimeException {}
+
+    private static boolean sameCreateRequest(Note note, Map<String, String> form, java.util.List<NoteBlock> blocks) {
+        String title = form.getOrDefault("title", ""); title = title.isBlank() ? "無題のノート" : title.trim();
+        if (!note.getPageId().equals(form.get("pageId")) || !note.getTitle().equals(title)
+                || !note.getBody().equals(form.getOrDefault("body", "")) || !note.getMemo().equals(form.getOrDefault("memo", ""))
+                || !note.getReflection().equals(form.getOrDefault("reflection", "")) || note.hasBlocks() != (blocks != null)) return false;
+        if (blocks == null) return true;
+        if (blocks.size() != note.getBlocks().size()) return false;
+        for (int i = 0; i < blocks.size(); i++) {
+            NoteBlock a = blocks.get(i), b = note.getBlocks().get(i);
+            if (!java.util.Arrays.asList(a.getId(), a.getType(), a.getHeading(), a.getContent(), a.getAttachmentId())
+                    .equals(java.util.Arrays.asList(b.getId(), b.getType(), b.getHeading(), b.getContent(), b.getAttachmentId()))) return false;
+        }
+        return true;
+    }
+
+    private static String noteVersion(Note note) {
+        try {
+            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256").digest(noteContentJson(note).getBytes(StandardCharsets.UTF_8));
+            var result = new StringBuilder(); for (byte value : bytes) result.append(String.format("%02x", value & 255)); return result.toString();
+        } catch (java.security.NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
+    }
+
+    private static String noteContentJson(Note note) {
         return "{\"id\":" + Json.quote(note.getId()) + ",\"pageId\":" + Json.quote(note.getPageId())
                 + ",\"title\":" + Json.quote(note.getTitle()) + ",\"body\":" + Json.quote(note.getBody())
                 + ",\"memo\":" + Json.quote(note.getMemo()) + ",\"reflection\":" + Json.quote(note.getReflection())

@@ -37,12 +37,13 @@ async function refreshTrash() {
   }
 }
 
-async function openTrash() {
-  if (editorBusy() || pageSaving) return;
+function openTrash() {
+  return navigateEditor(async () => {
   closeBlockEditor(); state.activePageId = null; state.activeNoteId = null; state.trashOpen = true;
   trashLoaded = false; $("#trash-error").classList.add("hidden"); $("#trash-notice").textContent = ""; render();
   window.scrollTo({ top: 0, behavior: "smooth" });
   try { await refreshTrash(); } catch (error) { if (state.trashOpen) trashError(error.message); }
+  });
 }
 
 function trashElement(tag, className, text) {

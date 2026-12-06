@@ -1,4 +1,5 @@
-"""Note moves and sibling page ordering: Python 3 + Edge/Chrome; no extra packages.
+"""Browser/CDP helpers and historical manual-save scenarios.
+The command below runs the current autosave-aware regression suite.
 Run from my-object-note: python src/test/browser/note_move_test.py
 Only a temporary copy of the application and synthetic data are used.
 """
@@ -403,4 +404,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from autosave_test import main as autosave_main
+    autosave_main()

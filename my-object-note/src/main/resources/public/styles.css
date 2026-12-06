@@ -286,3 +286,11 @@ input.block-content { min-height: 0; }
 .document-name { margin: 0 0 6px; color: #675d58; overflow-wrap: anywhere; }
 .document-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .document-actions a { display: inline-block; margin-top: 0; text-decoration: none; }
+.save-status-group { display: grid; gap: 3px; font-size: 12px; color: #638b60; }
+.save-status-group small { font-size: 10px; color: #8d827b; }
+#save-state[data-state="editing"] { color: #8b7763; }
+#save-state[data-state="error"], #save-error { color: #a44c4c; }
+#save-error { font-size: 12px; line-height: 1.7; }
+.editor-actions { flex-wrap: wrap; }
+.delete-undo-notice { position: fixed; z-index: 11; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 12px; border: 1px solid #e8e1d8; border-radius: 7px; background: #fffefa; box-shadow: 0 5px 20px #62584b18; font-size: 12px; }
+.delete-undo-notice .soft-button { margin-top: 0; }

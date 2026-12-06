@@ -1,6 +1,7 @@
 // 下書きは画面移動でも保持する。画像本体はアップロード後も不変にし、ノート保存とは分ける。
 let editorBlocks = [];
 let editorKey = null;
+let editorSessionId = crypto.randomUUID();
 let editorBaseline = "";
 let activeImageUploads = 0;
 let fileUploadQueue = Promise.resolve();
@@ -27,7 +28,8 @@ function rememberBlockDraft() {
   if (JSON.stringify(draft) === editorBaseline) blockDrafts.delete(editorKey);
   else blockDrafts.set(editorKey, { ...draft, baseline: editorBaseline, deletedBlocks: structuredClone(deletedBlocks) });
   const note = state.notes.find((entry) => entry.id === editorKey);
-  blockElement("#editing-status").textContent = blockDrafts.has(editorKey) ? "未保存の変更があります" : note ? `最終更新 ${formatDate(note.updatedAt)}` : "新しいノート";
+  blockElement("#editing-status").textContent = blockDrafts.has(editorKey) ? "編集中" : note ? "保存済みのノート" : "新しいノート";
+  if (typeof autosaveChanged === "function") autosaveChanged();
 }
 
 function closeBlockEditor() { rememberBlockDraft(); editorKey = null; }
@@ -35,6 +37,7 @@ function acceptBlockSave() { blockDrafts.delete(editorKey); editorKey = null; de
 
 function showBlockEditor(note) {
   rememberBlockDraft();
+  if (editorKey !== draftKey()) editorSessionId = crypto.randomUUID();
   editorKey = draftKey();
   const defaults = note?.blocksInitialized ? structuredClone(note.blocks) : [
     { id: "legacy-body", type: "text", heading: "本文", content: note?.body || "", attachmentId: null },
@@ -161,10 +164,10 @@ function renderBlocks() {
       ["↑", "項目を上へ", () => moveBlock(block.id, editorBlocks[index - 1]?.id, false), index === 0],
       ["↓", "項目を下へ", () => moveBlock(block.id, editorBlocks[index + 1]?.id, true), index === editorBlocks.length - 1],
       ["削除", "削除", () => {
-        if (!window.confirm(`「${heading.value || "この項目"}」を削除しますか？ 保存するとゴミ箱へ移動し、30日間は復元できます。保存前なら削除を取り消せます。`)) return;
-        syncBlockInputs(); deletedBlocks.push({ block: structuredClone(block), index: editorBlocks.findIndex((item) => item.id === block.id) });
+        if (!window.confirm(`「${heading.value || "この項目"}」を削除しますか？ 約1.5秒後に自動保存されるとゴミ箱へ移動します。直後は「元に戻す」で取り消せます。30日間はゴミ箱から復元できます。`)) return;
+        syncBlockInputs(); deletedBlocks.push({ token: crypto.randomUUID(), block: structuredClone(block), index: editorBlocks.findIndex((item) => item.id === block.id) });
         editorBlocks = editorBlocks.filter((item) => item.id !== block.id); renderBlocks(); rememberBlockDraft();
-        blockElement("#block-undo-status").textContent = "保存するとゴミ箱へ移動します。保存前なら「項目の削除を元に戻す」で戻せます。";
+        blockElement("#block-undo-status").textContent = "項目を削除しました。保存前なら「元に戻す」、保存後はゴミ箱から復元できます。";
       }, false]
     ]) {
       const button = document.createElement("button"); button.type = "button"; button.className = "block-action"; button.textContent = label;
@@ -219,11 +222,11 @@ function renderBlocks() {
 }
 
 function updateBlockUndo() {
-  blockElement("#undo-block-delete").disabled = !deletedBlocks.length || (typeof noteSaving !== "undefined" && noteSaving);
+  blockElement("#undo-block-delete").disabled = !deletedBlocks.length || (typeof noteSaving !== "undefined" && noteSaving) || (typeof autoSaveInFlight !== "undefined" && Boolean(autoSaveInFlight));
 }
 
 function undoBlockDelete() {
-  if (noteSaving || !deletedBlocks.length) return;
+  if (noteSaving || (typeof autoSaveInFlight !== "undefined" && autoSaveInFlight) || !deletedBlocks.length) return;
   if (editorBlocks.length >= 200) { blockError("項目が200個あるため、先に不要な項目を減らしてください。"); return; }
   syncBlockInputs();
   const removed = deletedBlocks.pop(); editorBlocks.splice(Math.min(removed.index, editorBlocks.length), 0, removed.block);
@@ -240,7 +243,7 @@ function uploadDocuments(files) { return uploadFiles(files, "document"); }
 
 function uploadFiles(files, selectedType = null) {
   if (noteSaving || !editorKey || !files.length) return Promise.resolve();
-  const key = editorKey;
+  const key = editorSessionId;
   activeImageUploads++;
   blockElement("#image-upload-status").textContent = "ファイルを追加しています…";
   blockElement('#note-form button[type="submit"]').disabled = true;
@@ -262,18 +265,18 @@ function uploadFiles(files, selectedType = null) {
         } catch { throw new Error("アプリに接続できません。アプリが起動しているか確認して、もう一度追加してください。"); }
         const result = await response.json().catch(() => { throw new Error("アプリからの応答を確認できません。アプリを再起動してから、もう一度追加してください。"); });
         if (!response.ok) throw new Error(result.error || "ファイルを保存できません。空き容量を確認して、もう一度追加してください。");
-        if (editorKey !== key) throw new Error("追加先のノートが変わりました。ノートを開き直して、もう一度ファイルを追加してください。");
+        if (editorSessionId !== key) throw new Error("追加先のノートが変わりました。ノートを開き直して、もう一度ファイルを追加してください。");
         addBlock(image ? "image" : "document", { heading: file.name || "スクリーンショット", content: image ? "" : result.name, attachmentId: result.id });
         added++;
       }
-      blockElement("#image-upload-status").textContent = "追加しました。「保存する」でノートに保存できます。";
+      blockElement("#image-upload-status").textContent = "追加しました。まもなく自動保存します。「保存する」でも保存できます。";
     } catch (error) {
       blockError(error.message);
-      blockElement("#image-upload-status").textContent = added ? `${added}件は追加できました。「保存する」で保存してください。` : "ファイルは追加できませんでした。入力中の内容は残しています。";
+      blockElement("#image-upload-status").textContent = added ? `${added}件は追加できました。追加できた内容は自動保存します。` : "ファイルは追加できませんでした。入力中の内容は残しています。";
     }
   }).finally(() => {
     activeImageUploads--;
-    if (!activeImageUploads) blockElement('#note-form button[type="submit"]').disabled = noteSaving;
+    if (!activeImageUploads) { blockElement('#note-form button[type="submit"]').disabled = noteSaving; if (typeof autosaveChanged === 'function') autosaveChanged(); }
   });
   return fileUploadQueue;
 }
@@ -321,6 +324,6 @@ window.addEventListener("DOMContentLoaded", () => {
   blockElement("#close-image-preview").addEventListener("click", () => blockElement("#image-preview-dialog").close());
   window.addEventListener("beforeunload", (event) => {
     rememberBlockDraft();
-    if (blockDrafts.size || noteSaving || activeImageUploads) { event.preventDefault(); event.returnValue = ""; }
+    if (blockDrafts.size || editorIsDirty() || noteSaving || activeImageUploads || autoSaveInFlight || navigationPromise) { event.preventDefault(); event.returnValue = ""; }
   });
 });

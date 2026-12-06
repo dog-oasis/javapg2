@@ -199,6 +199,19 @@ public final class NotebookHttpTest {
                 post(client, port, "/api/trash/restore", 200, "id", pdfTrash);
                 var restoredDocuments = disk(dataFolder).getNotes().stream().filter(n -> n.getId().equals(documentNote)).findFirst().orElseThrow();
                 check(restoredDocuments.getBlocks().get(0).getId().equals("pdf") && restoredDocuments.getBlocks().get(1).getId().equals("csv"), "document restore lost order");
+                String clientNoteId = java.util.UUID.randomUUID().toString();
+                int beforeCreation = disk(dataFolder).getNotes().size();
+                String firstCreate = post(client, port, "/api/notes", 201, "clientNoteId", clientNoteId, "pageId", "other", "title", "Autosave", "body", "initial");
+                post(client, port, "/api/notes", 200, "clientNoteId", clientNoteId, "pageId", "other", "title", "Autosave", "body", "initial");
+                check(disk(dataFolder).getNotes().size() == beforeCreation + 1, "retry duplicated a new note");
+                post(client, port, "/api/notes", 409, "clientNoteId", clientNoteId, "pageId", "other", "title", "Do not overwrite", "body", "different");
+                var versionMatch = Pattern.compile("\"version\":\"([0-9a-f]+)\"").matcher(firstCreate);
+                check(versionMatch.find(), "note version missing"); String version = versionMatch.group(1);
+                post(client, port, "/api/notes/update", 200, "id", clientNoteId, "baseVersion", version, "pageId", "other", "title", "Autosave", "body", "newest");
+                var beforeStaleSave = disk(dataFolder);
+                post(client, port, "/api/notes/update", 409, "id", clientNoteId, "baseVersion", version, "pageId", "other", "title", "Old tab", "body", "stale");
+                post(client, port, "/api/notes", 409, "clientNoteId", clientNoteId, "pageId", "other", "title", "Autosave", "body", "initial");
+                NotebookValidation.requireSame(beforeStaleSave, disk(dataFolder));
             } finally { stop(process); }
         });
     }

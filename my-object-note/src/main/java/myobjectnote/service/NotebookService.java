@@ -207,8 +207,15 @@ public final class NotebookService {
     }
 
     public synchronized Note addNote(String pageId, String title, String body, String memo, String reflection, List<NoteBlock> blocks) throws IOException {
+        return addNote(pageId, title, body, memo, reflection, blocks, UUID.randomUUID().toString());
+    }
+
+    public synchronized Note addNote(String pageId, String title, String body, String memo, String reflection, List<NoteBlock> blocks, String id) throws IOException {
         requirePage(pageId);
-        Note note = new Note(UUID.randomUUID().toString(), pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis(),
+        if (id == null || !id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") || noteIndex(id) >= 0
+                || trash.stream().anyMatch(entry -> entry.getNotes().stream().anyMatch(note -> note.getId().equals(id))))
+            throw new IllegalArgumentException("ノートの作成情報を確認できません。入力内容を残したまま、保存を再試行してください。");
+        Note note = new Note(id, pageId, normalizeTitle(title), value(body), value(memo), value(reflection), System.currentTimeMillis(),
                 blocks == null ? java.util.Collections.emptyList() : blocks, blocks != null);
         List<Note> nextNotes = new ArrayList<>(notes);
         nextNotes.add(note);

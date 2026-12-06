@@ -108,10 +108,12 @@
               <div class="editor-toolbar">
                 <span class="editing-label"><i></i><span id="editing-status">新しいノート</span></span>
                 <div class="editor-actions">
+                  <div class="save-status-group"><span id="save-state" role="status" aria-live="polite">編集中</span><small id="last-saved">まだ保存されていません</small></div>
                   <button class="move-note-button hidden" id="move-note-button" type="button">移動</button>
                   <button class="save-button" type="submit">保存する <span>↗</span></button>
                 </div>
               </div>
+              <p id="save-error" class="hidden" role="alert"></p>
               <label class="field-label title-label" for="note-title">タイトル</label>
               <input id="note-title" class="title-input" type="text" placeholder="ノートのタイトル" maxlength="120" autocomplete="off">
               <div id="block-list" aria-label="ノートの項目"></div>
@@ -121,7 +123,7 @@
                 <button type="button" class="soft-button" id="add-document-block">＋ 資料を追加</button>
                 <button type="button" class="soft-button" id="add-url-block">＋ リンクを追加</button>
               </div>
-              <button type="button" class="soft-button" id="undo-block-delete" disabled>項目の削除を元に戻す</button>
+              <button type="button" class="soft-button" id="undo-block-delete" disabled>元に戻す</button>
               <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif" multiple hidden>
               <input type="file" id="document-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.odg,.odf,.ott,.ots,.otp,.rtf,.txt,.text,.csv,.tsv,.md,.markdown,.log,.json,.xml,.yaml,.yml,.toml,.ini,.cfg,.tex,.bib,.epub,.pages,.numbers,.key" multiple hidden>
               <p class="block-help">写真・スクリーンショットは、ここへ直接貼り付けるかドラッグ＆ドロップできます。<br>貼り付け：Windowsは Ctrl＋V ／ Macは Command＋V。画像はPNG・JPEG・GIF、1枚10MBまで。<br>資料もドラッグ＆ドロップで追加できます（1ファイル25MB、添付全体で1GBまで）。元のファイルは変更しません。<br>Googleドキュメント・スプレッドシート、Canva、Notionなどは「リンクを追加」から、見出しに名前、内容に共有用のアドレスを入力してください。</p>
@@ -190,10 +192,12 @@
         <img id="image-preview" alt="">
       </dialog>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <div id="delete-undo-notice" class="delete-undo-notice hidden" role="status"><span id="delete-undo-text"></span><button type="button" class="soft-button" id="undo-trash-deletion">元に戻す</button><button type="button" class="soft-button" id="dismiss-delete-undo">閉じる</button></div>
     </main>
   </div>
   <script src="/blocks.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/autosave.js" defer></script>
   <script src="/trash.js" defer></script>
 </body>
 </html>

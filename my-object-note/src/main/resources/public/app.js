@@ -19,9 +19,10 @@ async function api(path, values = null) {
     headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
     body: new URLSearchParams(values)
   };
-  const response = await fetch(path, options);
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "処理に失敗しました。");
+  let response, result;
+  try { response = await fetch(path, options); result = await response.json(); }
+  catch { const error = new Error("アプリとの接続を確認できません。アプリが起動しているか確認し、もう一度保存してください。"); error.status = 0; throw error; }
+  if (!response.ok) { const error = new Error(result.error || "保存できませんでした。入力内容を残して、もう一度お試しください。"); error.status = response.status; throw error; }
   return result;
 }
 
@@ -198,7 +199,7 @@ function renderHome() {
     copy.append(title, meta);
     const arrow = document.createElement("span"); arrow.className = "recent-note-arrow"; arrow.textContent = "↗";
     button.append(icon, copy, arrow);
-    button.addEventListener("click", () => { openPage(note.pageId); selectNote(note.id); });
+    button.addEventListener("click", () => openPage(note.pageId, note.id));
     recent.append(button);
   }
 }
@@ -287,6 +288,7 @@ function showEditor(note = null) {
   $("#delete-note-button").classList.toggle("hidden", !note);
   $("#move-note-button").classList.toggle("hidden", !note);
   if (!note) $("#note-title").focus();
+  if (typeof autosaveEditorShown === "function") autosaveEditorShown();
 }
 
 function render() {
@@ -310,42 +312,44 @@ function render() {
 }
 
 function goHome() {
-  if (editorBusy()) return;
-  closeBlockEditor();
-  state.trashOpen = false; state.activePageId = null; state.activeNoteId = null; render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  return navigateEditor(() => {
+    closeBlockEditor(); state.trashOpen = false; state.activePageId = null; state.activeNoteId = null; render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 }
 
-function openPage(id) {
-  if (editorBusy()) return;
-  state.trashOpen = false; state.activePageId = id; state.activeNoteId = null;
-  let page = findPage(id);
-  while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
-  render(); showEditor(null);
-  window.scrollTo({ top: 0, behavior: "smooth" });
+function openPage(id, noteId = null) {
+  return navigateEditor(() => {
+    closeBlockEditor(); state.trashOpen = false; state.activePageId = id; state.activeNoteId = noteId;
+    let page = findPage(id);
+    while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
+    render(); showEditor(noteId ? state.notes.find(note => note.id === noteId) : null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 }
 
 function selectNote(id) {
-  if (editorBusy()) return;
-  state.activeNoteId = id;
-  renderPage();
-  const note = state.notes.find((entry) => entry.id === id);
-  showEditor(note);
+  return navigateEditor(() => {
+    const note = state.notes.find(entry => entry.id === id); if (!note) return;
+    closeBlockEditor(); state.trashOpen = false; state.activePageId = note.pageId; state.activeNoteId = id;
+    render(); showEditor(note);
+  });
 }
 
 function startNewNote() {
-  if (editorBusy()) return;
-  if (!state.activePageId) {
-    const first = state.pages.find((page) => state.notes.some((note) => note.pageId === page.id)) || state.pages[0];
-    if (!first) { createPage(null); return; }
-    openPage(first.id);
-  }
-  state.activeNoteId = "draft";
-  renderPage(); showEditor(null);
+  return navigateEditor(() => {
+    if (!state.activePageId) {
+      const first = state.pages.find(page => state.notes.some(note => note.pageId === page.id)) || state.pages[0];
+      if (!first) { void createPage(null); return; }
+      state.activePageId = first.id;
+    }
+    closeBlockEditor(); state.trashOpen = false; state.activeNoteId = "draft";
+    render(); showEditor(null);
+  });
 }
 
 async function createPage(parentId) {
-  if (pageSaving || editorBusy()) return;
+  if (!(await prepareEditorOperation())) return;
   const name = window.prompt(parentId ? "子ページの名前を入力してください" : "ページの名前を入力してください");
   if (name === null) return;
   pageSaving = true;
@@ -371,7 +375,7 @@ async function renamePage(page) {
 }
 
 async function removePage(page) {
-  if (pageSaving || editorBusy()) return;
+  if (!(await prepareEditorOperation())) return;
   const removing = new Set([page.id]);
   let changed = true;
   while (changed) {
@@ -385,7 +389,8 @@ async function removePage(page) {
   pageSaving = true;
   setNoteSaving(true);
   try {
-    await api("/api/pages/delete", { id: page.id, ...editing });
+    const result = await api("/api/pages/delete", { id: page.id, ...editing });
+    offerDeletionUndo({ id: page.id, type: "page", name: page.name }, result.trashId);
     for (const note of state.notes) if (removing.has(note.pageId)) blockDrafts.delete(note.id);
     state.pages = state.pages.filter((entry) => !removing.has(entry.id));
     if (removing.has(state.activePageId)) { editorKey = null; deletedBlocks = []; }
@@ -406,18 +411,9 @@ $("#search").addEventListener("input", (event) => { if (editorBusy()) { event.ta
 
 noteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!state.activePageId || noteSaving || activeImageUploads) return;
-  const values = editorValues(state.activePageId);
-  setNoteSaving(true);
-  try {
-    const note = state.activeNoteId === "draft"
-      ? await api("/api/notes", values)
-      : await api("/api/notes/update", { ...values, id: state.activeNoteId });
-    const index = state.notes.findIndex((item) => item.id === note.id);
-    if (index < 0) state.notes.push(note); else state.notes[index] = note;
-    acceptBlockSave(); state.activeNoteId = note.id; renderPage(); showEditor(note); renderHome(); showToast("ノートを保存しました。");
-  } catch (error) { showToast(error.message); }
-  finally { setNoteSaving(false); }
+  if (noteSaving || navigationPromise) return;
+  const saved = await saveEditor(true, true);
+  showToast(saved ? "ノートを保存しました。" : "保存できませんでした。入力内容は残しています。もう一度お試しください。");
 });
 
 function editorValues(pageId) {
@@ -425,6 +421,7 @@ function editorValues(pageId) {
   const legacyContent = (id) => editorBlocks.find((block) => block.id === `legacy-${id}`)?.content || "";
   return {
     pageId,
+    ...(state.notes.find(note => note.id === state.activeNoteId)?.version ? { baseVersion: state.notes.find(note => note.id === state.activeNoteId).version } : {}),
     title: $("#note-title").value,
     body: legacyContent("body"),
     memo: legacyContent("memo"),
@@ -438,10 +435,11 @@ function setNoteSaving(saving) {
   noteForm.querySelectorAll("input, textarea, button").forEach((control) => { control.disabled = saving; });
   $("#move-note-form").querySelectorAll("select, button").forEach((control) => { control.disabled = saving; });
   updateBlockUndo();
+  if (typeof updateSaveStatus === "function") updateSaveStatus();
 }
 
-$("#move-note-button").addEventListener("click", () => {
-  if (editorBusy() || !state.notes.some((note) => note.id === state.activeNoteId)) return;
+$("#move-note-button").addEventListener("click", async () => {
+  if (!(await prepareEditorOperation()) || !state.notes.some((note) => note.id === state.activeNoteId)) return;
   $("#move-note-error").textContent = "";
   $("#move-note-error").classList.add("hidden");
   const select = $("#move-note-page");
@@ -471,6 +469,7 @@ document.addEventListener("keydown", (event) => {
 
 $("#move-note-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!(await prepareEditorOperation())) return;
   const id = state.activeNoteId;
   const pageId = $("#move-note-page").value;
   if (noteSaving || activeImageUploads || !state.notes.some((note) => note.id === id) || !findPage(pageId) || pageId === state.activePageId) return;
@@ -494,14 +493,15 @@ $("#move-note-form").addEventListener("submit", async (event) => {
 });
 
 $("#delete-note-button").addEventListener("click", async () => {
-  if (editorBusy()) return;
+  if (!(await prepareEditorOperation())) return;
   const note = state.notes.find((item) => item.id === state.activeNoteId);
   if (!note || !window.confirm(`「${note.title}」をゴミ箱へ移動しますか？\n入力中の内容も一緒に保管します。\n削除した項目は30日後に完全に削除されます。`)) return;
   rememberBlockDraft();
   const values = blockDrafts.has(note.id) ? editorValues(note.pageId) : {};
   setNoteSaving(true);
   try {
-    await api("/api/notes/delete", { id: note.id, ...values });
+    const result = await api("/api/notes/delete", { id: note.id, ...values });
+    offerDeletionUndo({ id: note.id, type: "note", name: note.title }, result.trashId);
     acceptBlockSave();
     state.notes = state.notes.filter((item) => item.id !== note.id); state.activeNoteId = null;
     renderPage(); showEditor(null); renderHome(); showToast("ノートをゴミ箱へ移動しました。30日間は復元できます。");
