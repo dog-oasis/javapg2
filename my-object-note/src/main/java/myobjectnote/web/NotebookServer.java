@@ -94,7 +94,12 @@ public final class NotebookServer {
                 case "/api/appearance": {
                     long version;
                     try { version = Long.parseLong(form.getOrDefault("version", "")); } catch (NumberFormatException exception) { throw new IllegalArgumentException("保存情報を確認できません。設定を開き直してください。"); }
-                    var proposed = new myobjectnote.data.AppearanceStore.State(form.get("accent"), form.get("mode"), form.get("font"), form.get("image"), form.getOrDefault("icons", ""), version);
+                    var current = appearance.read();
+                    var proposed = new myobjectnote.data.AppearanceStore.State(form.getOrDefault("theme", "custom"),
+                            form.getOrDefault("accent", current.accent), form.getOrDefault("secondary", current.secondary),
+                            form.getOrDefault("support", current.support), form.getOrDefault("background", current.background),
+                            form.getOrDefault("mode", current.mode), form.getOrDefault("font", current.font),
+                            form.getOrDefault("image", current.image), form.getOrDefault("icons", current.icons), version);
                     send(exchange, 200, "application/json; charset=UTF-8", appearanceJson(appearance.save(proposed))); return;
                 }
                 case "/api/home-tasks": {
@@ -188,7 +193,9 @@ public final class NotebookServer {
     }
 
     private static String appearanceJson(myobjectnote.data.AppearanceStore.State state) {
-        return "{\"accent\":" + Json.quote(state.accent) + ",\"mode\":" + Json.quote(state.mode) + ",\"font\":" + Json.quote(state.font)
+        return "{\"theme\":" + Json.quote(state.theme) + ",\"accent\":" + Json.quote(state.accent)
+                + ",\"secondary\":" + Json.quote(state.secondary) + ",\"support\":" + Json.quote(state.support)
+                + ",\"background\":" + Json.quote(state.background) + ",\"mode\":" + Json.quote(state.mode) + ",\"font\":" + Json.quote(state.font)
                 + ",\"image\":" + Json.quote(state.image) + ",\"icons\":" + Json.quote(state.icons) + ",\"version\":" + state.version + "}";
     }
 

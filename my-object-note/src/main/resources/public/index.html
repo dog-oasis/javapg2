@@ -59,7 +59,12 @@
           </div>
           <button class="primary-button" id="home-new-note" type="button">＋ ノートを書く</button>
         </div>
-        <figure class="home-banner" id="home-banner"><img id="home-banner-image" src="/images/home/desk.svg" alt="ホームを飾るデスクのイラスト"></figure>
+        <section class="brand-banner" id="home-banner" aria-label="My Object Note">
+          <div class="brand-banner-copy"><span class="brand-banner-kicker">A PERSONAL WORKSPACE</span><h2>My Object <span>Note</span></h2></div>
+          <p class="brand-banner-note">Ideas, work, and notes<br>collected in one place.</p>
+          <span class="brand-banner-index" aria-hidden="true">MON <b>01</b></span>
+          <span class="brand-banner-rule" aria-hidden="true"><i></i><i></i></span>
+        </section>
 
         <section class="home-task-section" aria-label="ホームのタスク管理">
           <div class="home-section-title"><h2>今日のタスクとルーティン</h2><div class="home-task-save"><span id="home-task-status" role="status">読み込み中…</span><button type="button" class="soft-button" id="save-home-tasks">保存する</button></div></div>
@@ -198,12 +203,16 @@
           <div class="settings-layout" id="appearance-controls">
             <div class="settings-fields">
               <fieldset><legend>表示モード</legend><label for="appearance-mode">明るさ<select id="appearance-mode"><option value="light">ライト</option><option value="dark">ダーク</option><option value="system">端末に合わせる</option></select></label></fieldset>
-              <fieldset><legend>アクセントカラー</legend><div id="accent-presets"></div><div class="custom-color-row"><label for="appearance-picker">自由に選ぶ<input type="color" id="appearance-picker" value="#49382b"></label><label for="appearance-hex">カラーコード<input type="text" id="appearance-hex" value="#49382b" pattern="#[0-9a-fA-F]{6}" maxlength="7" required autocomplete="off" spellcheck="false"></label></div><p class="settings-help">文字の色は、読みやすくなるよう自動で調整します。</p></fieldset>
+              <fieldset class="theme-fieldset"><legend>配色テーマ</legend><p class="settings-help theme-intro">テーマを選ぶと画面全体にすぐ反映します。色見本はメイン・差し色・補助色・背景色の順です。</p><div id="theme-presets"></div><details class="custom-palette"><summary>詳細設定・自由な配色</summary><p class="settings-help">4色を個別に調整できます。調整すると自由な配色として保存します。</p><div class="custom-palette-grid">
+                <div class="custom-color-control"><label for="custom-main-picker">メインカラー</label><input type="color" id="custom-main-picker"><input type="text" id="custom-main-hex" aria-label="メインカラーのカラーコード" maxlength="7" autocomplete="off" spellcheck="false"></div>
+                <div class="custom-color-control"><label for="custom-secondary-picker">差し色</label><input type="color" id="custom-secondary-picker"><input type="text" id="custom-secondary-hex" aria-label="差し色のカラーコード" maxlength="7" autocomplete="off" spellcheck="false"></div>
+                <div class="custom-color-control"><label for="custom-support-picker">補助色</label><input type="color" id="custom-support-picker"><input type="text" id="custom-support-hex" aria-label="補助色のカラーコード" maxlength="7" autocomplete="off" spellcheck="false"></div>
+                <div class="custom-color-control"><label for="custom-background-picker">背景色</label><input type="color" id="custom-background-picker"><input type="text" id="custom-background-hex" aria-label="背景色のカラーコード" maxlength="7" autocomplete="off" spellcheck="false"></div>
+              </div></details></fieldset>
               <fieldset><legend>文字サイズ</legend><label for="appearance-font">文字の大きさ<select id="appearance-font"><option value="standard">標準（本文16px）</option><option value="large">大（本文18px）</option><option value="xlarge">特大（本文20px）</option></select></label></fieldset>
-              <fieldset><legend>ホーム画像</legend><label for="appearance-image">飾る画像<select id="appearance-image"><option value="none">画像なし</option><option value="nature">自然</option><option value="flowers">花</option><option value="city">都会</option><option value="desk">デスク</option><option value="custom" hidden>自分の画像</option></select></label><label class="image-file-label" for="appearance-image-file">自分の写真・画像を選ぶ<input type="file" id="appearance-image-file" accept="image/png,image/jpeg,image/gif"></label><p class="settings-help">PNG・JPEG・GIF、10MBまで。元の画像をコピーして保存します。標準の4枚はこのアプリ用のオリジナル素材です。</p></fieldset>
               <fieldset><legend>ページのアイコン</legend><label for="appearance-page">ページ<select id="appearance-page"></select></label><label for="appearance-icon">アイコン<select id="appearance-icon"></select></label><p class="settings-help">「アイコンなし」も選べます。ページごとに設定できます。</p></fieldset>
             </div>
-            <aside class="appearance-preview" aria-label="設定のプレビュー"><h3>プレビュー</h3><img id="appearance-preview-image" src="/images/home/desk.svg" alt="選択したホーム画像"><div class="preview-note"><span class="preview-caption">MY NOTE</span><h4>仕事のアイデア</h4><p>読みやすい文字と、整理されたワークスペース。</p><button class="primary-button" type="button" tabindex="-1" aria-disabled="true">ボタンの表示例</button></div></aside>
+            <aside class="appearance-preview" aria-label="設定のプレビュー"><h3>画面プレビュー</h3><div class="preview-brand-banner"><span class="preview-brand-kicker">A PERSONAL WORKSPACE</span><strong>My Object <i>Note</i></strong><span class="preview-brand-rule"></span></div><div class="preview-note"><span class="preview-caption">ページとカード</span><h4>仕事のアイデア</h4><p>読みやすい文字と、整理されたワークスペース。</p><div class="preview-swatch-row"><span>選択中の項目</span><span>進捗 68%</span></div><div class="preview-progress"><i></i></div><button class="primary-button" type="button" tabindex="-1" aria-disabled="true">ボタンの表示例</button></div></aside>
           </div>
           <footer class="settings-footer"><button type="button" class="soft-button" id="reset-appearance">初期設定に戻す</button><span id="appearance-status" role="status"></span><div><button type="button" class="soft-button" id="cancel-appearance">キャンセル</button><button type="submit" class="save-button" id="save-appearance">保存して適用</button></div></footer>
         </form>
