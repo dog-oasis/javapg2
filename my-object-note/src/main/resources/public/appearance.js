@@ -85,7 +85,8 @@ function applyAppearance(settings) {
   root.style.setProperty("--accent", settings.accent);
   root.style.setProperty("--secondary", settings.secondary);
   root.style.setProperty("--support", settings.support);
-  root.style.setProperty("--accent-ink", contrast(settings.accent, "#ffffff") >= contrast(settings.accent, "#000000") ? "#ffffff" : "#171717");
+  root.style.setProperty("--accent-ink", contrast(settings.accent, "#ffffff") >= contrast(settings.accent, "#000000") ? "#ffffff" : "#000000");
+  root.style.setProperty("--secondary-ink", contrast(settings.secondary, "#ffffff") >= contrast(settings.secondary, "#000000") ? "#ffffff" : "#000000");
   root.style.setProperty("--accent-text", readableAccent(settings.accent, canvas));
   root.style.setProperty("--secondary-text", readableAccent(settings.secondary, canvas));
   root.style.setProperty("--accent-soft", dark ? mixColor(settings.support, "#24272b", .72) : mixColor(settings.support, settings.background, .48));
