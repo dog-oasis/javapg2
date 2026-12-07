@@ -65,6 +65,11 @@ function readableAccent(accent, background) {
   for (let amount = 0; amount <= 1; amount += .025) { const candidate = mixColor(accent, target, amount); if (contrast(candidate, background) >= 4.5) return candidate; }
   return target;
 }
+function readableLogoAccent(accent, background) {
+  const target = contrast("#ffffff", background) >= contrast("#000000", background) ? "#ffffff" : "#000000";
+  for (let amount = 0; amount <= 1; amount += .025) { const candidate = mixColor(accent, target, amount); if (contrast(candidate, background) >= 4.5) return candidate; }
+  return target;
+}
 function applyAppearance(settings) {
   const oldIcons = appearanceAppliedIcons; appearanceAppliedIcons = settings.icons; appearanceDisplayed = settings;
   appearanceIcons = appearanceDecodeIcons(settings.icons);
@@ -87,6 +92,7 @@ function applyAppearance(settings) {
   root.style.setProperty("--support", settings.support);
   root.style.setProperty("--accent-ink", contrast(settings.accent, "#ffffff") >= contrast(settings.accent, "#000000") ? "#ffffff" : "#000000");
   root.style.setProperty("--secondary-ink", contrast(settings.secondary, "#ffffff") >= contrast(settings.secondary, "#000000") ? "#ffffff" : "#000000");
+  root.style.setProperty("--secondary-logo-ink", readableLogoAccent(settings.secondary, settings.accent));
   root.style.setProperty("--accent-text", readableAccent(settings.accent, canvas));
   root.style.setProperty("--secondary-text", readableAccent(settings.secondary, canvas));
   root.style.setProperty("--accent-soft", dark ? mixColor(settings.support, "#24272b", .72) : mixColor(settings.support, settings.background, .48));
