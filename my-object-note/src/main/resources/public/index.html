@@ -36,6 +36,7 @@
 
       <div class="sidebar-bottom">
         <button class="nav-link" id="settings-button" type="button"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></button>
+        <button class="nav-link" id="guide-button" type="button" aria-controls="guide-view"><span class="nav-icon" aria-hidden="true">▤</span><span>取扱説明書</span></button>
         <p class="workspace-caption">PERSONAL WORKSPACE</p>
       </div>
     </aside>
@@ -57,7 +58,10 @@
             <h1 id="welcome-title">ホーム</h1>
             <p>今日のタスクと、必要なノートをひとつの場所に。</p>
           </div>
-          <button class="primary-button" id="home-new-note" type="button">＋ ノートを書く</button>
+          <div class="welcome-actions">
+            <button class="primary-button" id="home-new-note" type="button">＋ ノートを書く</button>
+            <button class="soft-button" id="home-help" type="button" aria-controls="guide-view">使い方を見る</button>
+          </div>
         </div>
         <section class="brand-banner" id="home-banner" aria-label="My Object Note">
           <div class="brand-banner-copy"><span class="brand-banner-kicker">A PERSONAL WORKSPACE</span><h2>My Object <span>Note</span></h2></div>
@@ -158,6 +162,67 @@
         <p id="trash-result-count" class="trash-help" role="status" aria-live="polite"></p>
         <p class="trash-help">内容は閲覧のみです。「ゴミ箱を空にする」は検索・絞り込みに関係なく、すべての項目が対象です。</p>
         <div id="trash-list"></div>
+      </section>
+      <section id="guide-view" class="guide-view hidden" aria-labelledby="guide-title">
+        <header class="guide-hero">
+          <div class="guide-brand">MY OBJECT NOTE <span>/ USER GUIDE</span></div>
+          <p class="guide-kicker">自分のペースで、書いて、集めて、あとから整理。</p>
+          <h1 id="guide-title">まず書く。整理はあとから。</h1>
+          <span class="guide-accent-rule" aria-hidden="true"></span>
+          <p class="guide-lead">思いついたこと、気になった情報、忘れたくないことを、まず自由に書き留めましょう。仕事・趣味・学習など、最初から分類する必要はありません。時間があるときに、自分で作った好きなページへ、写真や資料も含めてノートを移動できます。</p>
+          <div class="guide-principles" aria-label="My Object Noteの使い方">
+            <div><span class="guide-principle-icon" aria-hidden="true">✎</span><strong>書く</strong><p>思いついたことを自由に記録</p></div>
+            <div><span class="guide-principle-icon" aria-hidden="true">⌁</span><strong>集める</strong><p>写真・資料・リンクを追加</p></div>
+            <div><span class="guide-principle-icon" aria-hidden="true">↗</span><strong>整理する</strong><p>好きなページへあとから移動</p></div>
+          </div>
+        </header>
+        <div class="guide-toolbar"><p>画面のボタン名に沿って、順番に説明します。</p><button type="button" class="soft-button" id="guide-close">ワークスペースへ戻る</button></div>
+        <div class="guide-layout">
+          <nav class="guide-toc" aria-label="取扱説明書の目次">
+            <h2>目次</h2>
+            <ol>
+              <li><a href="#guide-1">My Object Noteとは</a></li>
+              <li><a href="#guide-2">画面の見方</a></li>
+              <li><a href="#guide-3">思いついたことをすぐにメモする</a></li>
+              <li><a href="#guide-4">ページ・子ページの作成</a></li>
+              <li><a href="#guide-5">ノートの作成・編集・移動</a></li>
+              <li><a href="#guide-6">文章・写真・スクリーンショットの追加</a></li>
+              <li><a href="#guide-7">資料の追加・閲覧・取り出し</a></li>
+              <li><a href="#guide-8">GoogleスプレッドシートやCanvaなどのリンク登録</a></li>
+              <li><a href="#guide-9">チェックリストの使い方</a></li>
+              <li><a href="#guide-10">項目の背景色と並び替え</a></li>
+              <li><a href="#guide-11">今日のタスクと毎日のルーティン</a></li>
+              <li><a href="#guide-12">自動保存と手動保存</a></li>
+              <li><a href="#guide-13">ゴミ箱・削除・復元</a></li>
+              <li><a href="#guide-14">検索機能</a></li>
+              <li><a href="#guide-15">30種類の配色テーマと自由配色</a></li>
+              <li><a href="#guide-16">文字サイズ・アイコン・ダークモード</a></li>
+              <li><a href="#guide-17">データの保存場所・バックアップ</a></li>
+              <li><a href="#guide-18">困ったときの対処方法</a></li>
+            </ol>
+          </nav>
+          <article class="guide-article">
+            <section id="guide-1" class="guide-section"><span class="guide-number">01</span><h2>My Object Noteとは</h2><p><strong>まず書く。整理はあとから。</strong> My Object Noteは、思いついたことをノートに書き、写真・資料・リンクも一緒に残せる個人用ワークスペースです。</p><p>仕事、趣味、学習などに分けてから書き始めなくても大丈夫です。あとで「移動」から、自分で作った好きなページへノートを移せます。ノートに付けた写真や資料も一緒に移動します。</p></section>
+            <section id="guide-2" class="guide-section"><span class="guide-number">02</span><h2>画面の見方</h2><p>左側のサイドメニューには、ページを探す「ページを検索」、ホーム、「マイページ」の一覧、「ゴミ箱」、「設定」、「取扱説明書」があります。ページ名の横の「＋」で子ページを追加できます。</p><p>ホームには「＋ ノートを書く」、「今日のタスクとルーティン」、「ページをひらく」、「最近のノート」があります。ページを開くと、ノート一覧と編集欄が表示されます。スマートフォンなど幅の狭い画面では、左上の「☰」からサイドメニューを開きます。</p></section>
+            <section id="guide-3" class="guide-section"><span class="guide-number">03</span><h2>思いついたことをすぐにメモする</h2><ol><li>ホームで「＋ ノートを書く」を押します。</li><li>「タイトル」に名前を入力します。</li><li>本文欄に、思いついたことをそのまま書きます。あとで整理するなら、分類名を決めずに書き始めてかまいません。</li><li>入力が止まると自動保存されます。すぐ保存したいときは「保存する」を押します。</li></ol><p>ノートは既にノートがあるページのうち、ページ一覧で最初に見つかったページに作られます。どのページにもノートがなければ、一番上のページを使います。ページがまだない場合は、ページ名を入力してページを作成します。あとから「移動」で好きなページへ整理できます。</p></section>
+            <section id="guide-4" class="guide-section"><span class="guide-number">04</span><h2>ページ・子ページの作成</h2><ol><li>新しいページは、サイドメニュー「マイページ」横の「＋」またはホームの「＋ 新しいページ」を押します。</li><li>表示された入力欄にページ名を入れて確定します。</li><li>子ページを作るときは、親ページの行にマウスを合わせて「子ページを追加」（「＋」）を押し、名前を入力します。</li><li>子ページの左の「›」または「▾」で一覧を開閉します。ページの行をドラッグすると、同じ階層内で順番を変えられます。</li></ol><p>ページ名の変更は行の「名前を変更」（「✎」）、削除は「削除」から行います。削除したページはゴミ箱へ移動します。</p></section>
+            <section id="guide-5" class="guide-section"><span class="guide-number">05</span><h2>ノートの作成・編集・移動</h2><ol><li>ページを開き、「新しいノート」または空のページの「＋ ノートを作成」を押します。</li><li>「タイトル」と本文を入力し、文章や資料などの項目を追加します。</li><li>編集内容は自動保存されます。「保存する」を押して保存することもできます。</li><li>保存済みノートを別のページへ移すときは、ノートを開いて「移動」を押します。</li><li>「移動先のページ」を選び、「移動する」を押します。</li></ol><p>移動時に編集内容も保存されます。写真・資料はノートに付いたまま移動します。</p></section>
+            <section id="guide-6" class="guide-section"><span class="guide-number">06</span><h2>文章・写真・スクリーンショットの追加</h2><p>文章を増やすときは「＋ 文章を追加」を押し、見出しと文章を入力します。写真やスクリーンショットは「＋ 画像ファイルを選ぶ」から選ぶか、編集欄へ画像ファイルをドラッグ＆ドロップします。画像をコピーしている場合は、編集欄にカーソルを置き、Windowsでは Ctrl＋V、Macでは Command＋V で貼り付けられます。</p><p>対応形式はPNG・JPEG・GIFで、画像は1枚10MBまでです。画像はクリックすると拡大表示できます。追加後は自動保存されます。</p></section>
+            <section id="guide-7" class="guide-section"><span class="guide-number">07</span><h2>資料の追加・閲覧・取り出し</h2><ol><li>ノートの「＋ 資料を追加」を押し、ファイルを選びます。編集欄へドラッグ＆ドロップしても追加できます。</li><li>資料名と形式が項目に表示されます。PDF・テキストは「ブラウザーで見る ↗」で表示できます。</li><li>ファイルを保存するときは「取り出す」を押し、保存先を選びます。</li></ol><p>1ファイル25MBまで、添付全体で1GBまでです。アプリ内で資料の内容は編集しません。対応ソフトで取り出したファイルを開いてください。</p></section>
+            <section id="guide-8" class="guide-section"><span class="guide-number">08</span><h2>GoogleスプレッドシートやCanvaなどのリンク登録</h2><ol><li>ノートで「＋ リンクを追加」を押します。</li><li>「項目の見出し」に「企画表」など分かりやすい名前を入力します。</li><li>内容欄に共有用URL（https:// から始まるアドレス）を貼り付けます。</li><li>「リンクを開く ↗」を押すと新しいタブで開きます。</li></ol><p>Googleスプレッドシート、Canvaなどの共有設定は各サービス側で行ってください。リンクを知っている人が閲覧できる設定かどうかも、登録前に確認してください。</p></section>
+            <section id="guide-9" class="guide-section"><span class="guide-number">09</span><h2>チェックリストの使い方</h2><ol><li>ノートで「＋ チェックリストを追加」を押します。</li><li>「チェック項目を入力」に項目を書きます。</li><li>終わった項目のチェックボックスを押します。進み具合は「○ / ○件完了」とバーに表示されます。</li><li>項目を増やすときは「＋ チェック項目を追加」を押します。項目は上下ボタンまたはドラッグで並べ替えられます。</li></ol><p>チェックリストの変更もノートと一緒に自動保存されます。1つのリストに最大200項目まで追加できます。</p></section>
+            <section id="guide-10" class="guide-section"><span class="guide-number">10</span><h2>項目の背景色と並び替え</h2><p>文章など各項目の上部にある「項目の背景色」から、背景色なし・白・淡い黄色・ピンク・緑・青・紫・ベージュ・グレーを選べます。</p><p>項目を移動するには、項目上部の「⠿」をドラッグするか、「↑」（項目を上へ）・「↓」（項目を下へ）を押します。チェックリスト内の項目にも同じように上下ボタンとドラッグ操作があります。変更は自動保存されます。</p></section>
+            <section id="guide-11" class="guide-section"><span class="guide-number">11</span><h2>今日のタスクと毎日のルーティン</h2><ol><li>ホームの「今日のタスクとルーティン」にある「今日のタスク」または「毎日のルーティン」を開きます。</li><li>「＋ チェック項目を追加」を押し、項目を入力します。</li><li>終わったらチェックボックスを押します。上下ボタンやドラッグで順番を変えられます。</li><li>変更は約1.5秒後に自動保存されます。「保存する」でも保存できます。</li></ol><p>今日のタスクは日付が変わっても残ります。毎日のルーティンは項目を残したまま、日付が変わるとチェックだけが外れます。</p></section>
+            <section id="guide-12" class="guide-section"><span class="guide-number">12</span><h2>自動保存と手動保存</h2><p>ノートの文章・タイトル・項目の入力が止まると、約1.5秒後に自動保存します。日本語入力の変換中は、確定するまで保存を待ちます。添付ファイルはコピーの保存が終わってからノートに記録されます。画面上部の状態表示が「保存済み」になったことを確認してください。</p><p>ノートは編集欄の「保存する」、ホームのタスクは「保存する」でも保存できます。保存に失敗したときは入力を残したままエラーが表示されます。案内を確認し、もう一度保存してください。</p></section>
+            <section id="guide-13" class="guide-section"><span class="guide-number">13</span><h2>ゴミ箱・削除・復元</h2><ol><li>ノートを削除するときは、編集欄の「削除」を押して確認します。ページはページ行の「削除」を押して確認します。</li><li>左メニューの「ゴミ箱」を開き、対象の「復元」を押します。</li><li>復元先を選び、「復元する」を押します。</li></ol><p>削除した項目は30日後に完全に削除されます。期限を過ぎた項目はアプリ起動時に削除されます。「ゴミ箱を空にする」や「完全に削除する」は取り消せません。写真・資料を含むページも、ゴミ箱からまとめて復元できます。</p></section>
+            <section id="guide-14" class="guide-section"><span class="guide-number">14</span><h2>検索機能</h2><p>左メニューの「ページを検索」に文字を入力すると、ページ名、表示中のノートのタイトルと要約を絞り込みます。Macでは Command＋K、Windowsでは Ctrl＋K でも検索欄へ移動できます。検索欄にカーソルを置いて Escape を押すと検索を消去します。</p><p>この欄はノートの全文検索ではありません。本文の途中にしかない語を探す場合は、ページを開いてノートを確認してください。</p></section>
+            <section id="guide-15" class="guide-section"><span class="guide-number">15</span><h2>30種類の配色テーマと自由配色</h2><ol><li>左メニューまたは画面上部の「設定」を押します。</li><li>「配色テーマ」からテーマを選びます。画面全体をその場でプレビューします。</li><li>保存するには「保存して適用」を押します。保存せずに戻る場合は「キャンセル」を押します。</li><li>4色を個別に調整する場合は「詳細設定・自由な配色」を開き、メイン・差し色・補助・背景の色を選びます。</li></ol><p>テーマは「定番・ビジネス系」「上品・ニュアンスカラー」「推しカラー」「おしゃれなバイカラー」の4つのグループに分かれ、色見本はメイン・差し色・補助・背景の順です。選んだテーマと配色はこの端末に保存され、次回起動後も使われます。</p></section>
+            <section id="guide-16" class="guide-section"><span class="guide-number">16</span><h2>文字サイズ・アイコン・ダークモード</h2><p>「設定」の「文字サイズ」から標準（本文16px）・大（18px）・特大（20px）を選べます。「ページのアイコン」ではページを選び、そのページのアイコンを変更できます。「アイコンなし」も選べます。</p><p>「表示モード」の「明るさ」からライト・ダーク・端末に合わせるを選び、「保存して適用」を押します。テーマ色はライト・ダークの両方で読みやすい色に調整されます。</p></section>
+            <section id="guide-17" class="guide-section"><span class="guide-number">17</span><h2>データの保存場所・バックアップ</h2><p>ノート・設定・タスクは、アプリのフォルダー内にある <code>data/notebook.db</code> に保存されます。写真や資料のコピーは <code>data/attachments/</code> にあります。ゴミ箱の内容もデータベースで管理されます。</p><p>バックアップを作るときは、アプリのフォルダーで Windows は <code>.\run.bat --backup</code>、Mac はターミナルで <code>sh run.sh --backup</code> を実行します。完了したバックアップは <code>data/backups/complete-…/</code> に作られます。「COMPLETE.txt」があることを確認し、別の場所や端末にも保管してください。復元時はアプリを終了し、バックアップの <code>notebook.db</code> と <code>attachments/</code> を一緒に戻します。</p><p class="guide-callout">バックアップは別の端末と自動同期されません。dataフォルダーを削除・移動する前に、必ずバックアップを確認してください。</p></section>
+            <section id="guide-18" class="guide-section"><span class="guide-number">18</span><h2>困ったときの対処方法</h2><ul><li><strong>保存されない：</strong>画面のエラーと保存先の空き容量を確認し、「保存する」を押し直します。アプリが停止している場合は起動スクリプトから再起動します。</li><li><strong>削除したノートが見つからない：</strong>左メニューの「ゴミ箱」を開きます。削除から30日を過ぎたものは復元できません。</li><li><strong>画像・資料が開けない：</strong>アプリが起動していることを確認してノートを開き直します。資料は「取り出す」で保存し、対応ソフトで開いてください。</li><li><strong>外部リンクが開けない：</strong>URLが https:// または http:// で始まるか、サービス側の共有権限があるか確認します。</li><li><strong>画面表示がおかしい：</strong>ブラウザーを再読み込みします。保存中の表示がある場合は、保存完了を確認してから再読み込みしてください。</li></ul></section>
+            <footer class="guide-footer"><span>MY OBJECT NOTE</span><span>まず書く。整理はあとから。</span></footer>
+          </article>
+        </div>
       </section>
       <dialog id="restore-trash-dialog" class="move-note-dialog" aria-labelledby="restore-trash-heading">
         <form id="restore-trash-form">

@@ -1,4 +1,4 @@
-const state = { pages: [], notes: [], activePageId: null, activeNoteId: null, expanded: new Set(), query: "", trashOpen: false };
+const state = { pages: [], notes: [], activePageId: null, activeNoteId: null, expanded: new Set(), query: "", trashOpen: false, manualOpen: false };
 const $ = (selector) => document.querySelector(selector);
 const pageTree = $("#page-tree");
 const homeView = $("#home-view");
@@ -290,6 +290,14 @@ function showEditor(note = null) {
 
 function render() {
   renderTree(); renderHome();
+  $("#guide-view").classList.toggle("hidden", !state.manualOpen);
+  $("#guide-button").classList.toggle("active", state.manualOpen);
+  if (state.manualOpen) {
+    $("#trash-view").classList.add("hidden"); homeView.classList.add("hidden"); pageView.classList.add("hidden");
+    $("#trash-button").classList.remove("active"); $("#home-button").classList.remove("active");
+    $("#breadcrumbs").textContent = "わたしの場所 / 取扱説明書";
+    return;
+  }
   $("#trash-view").classList.toggle("hidden", !state.trashOpen);
   $("#trash-button").classList.toggle("active", state.trashOpen);
   if (state.trashOpen) {
@@ -310,14 +318,14 @@ function render() {
 
 function goHome() {
   return navigateEditor(() => {
-    closeBlockEditor(); state.trashOpen = false; state.activePageId = null; state.activeNoteId = null; render();
+    closeBlockEditor(); state.manualOpen = false; state.trashOpen = false; state.activePageId = null; state.activeNoteId = null; render();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
 }
 
 function openPage(id, noteId = null) {
   return navigateEditor(() => {
-    closeBlockEditor(); state.trashOpen = false; state.activePageId = id; state.activeNoteId = noteId;
+    closeBlockEditor(); state.manualOpen = false; state.trashOpen = false; state.activePageId = id; state.activeNoteId = noteId;
     let page = findPage(id);
     while (page?.parentId) { state.expanded.add(page.parentId); page = findPage(page.parentId); }
     render(); showEditor(noteId ? state.notes.find(note => note.id === noteId) : null);
@@ -328,7 +336,7 @@ function openPage(id, noteId = null) {
 function selectNote(id) {
   return navigateEditor(() => {
     const note = state.notes.find(entry => entry.id === id); if (!note) return;
-    closeBlockEditor(); state.trashOpen = false; state.activePageId = note.pageId; state.activeNoteId = id;
+    closeBlockEditor(); state.manualOpen = false; state.trashOpen = false; state.activePageId = note.pageId; state.activeNoteId = id;
     render(); showEditor(note);
   });
 }
@@ -340,7 +348,7 @@ function startNewNote() {
       if (!first) { void createPage(null); return; }
       state.activePageId = first.id;
     }
-    closeBlockEditor(); state.trashOpen = false; state.activeNoteId = "draft";
+    closeBlockEditor(); state.manualOpen = false; state.trashOpen = false; state.activeNoteId = "draft";
     render(); showEditor(null);
   });
 }
@@ -352,11 +360,22 @@ async function createPage(parentId) {
   pageSaving = true;
   try {
     const page = await api("/api/pages", { name, parentId: parentId || "" });
-    state.trashOpen = false; state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
+    state.manualOpen = false; state.trashOpen = false; state.pages.push(page); state.activePageId = page.id; state.activeNoteId = null;
     if (parentId) state.expanded.add(parentId);
     render(); showEditor(null); showToast("ページを追加しました。");
   } catch (error) { showToast(error.message); }
   finally { pageSaving = false; }
+}
+
+function openGuide() {
+  return navigateEditor(() => {
+    closeBlockEditor(); state.manualOpen = true; render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+function closeGuide() {
+  state.manualOpen = false; render(); window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 async function renamePage(page) {
@@ -399,6 +418,9 @@ async function removePage(page) {
 }
 
 $("#home-button").addEventListener("click", goHome);
+$("#home-help").addEventListener("click", openGuide);
+$("#guide-button").addEventListener("click", openGuide);
+$("#guide-close").addEventListener("click", closeGuide);
 $("#add-root-page").addEventListener("click", () => createPage(null));
 $("#home-add-page").addEventListener("click", () => createPage(null));
 $("#home-new-note").addEventListener("click", startNewNote);

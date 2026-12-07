@@ -225,7 +225,7 @@ $("#menu-toggle").addEventListener("click", () => {
   $(".sidebar").inert = false; $("#home-button").focus();
 });
 $("#menu-overlay").addEventListener("click", () => closeWorkspaceMenu());
-$(".sidebar").addEventListener("click", event => { if (compactMenu.matches && event.target.closest(".brand,.tree-page-name,#home-button,#trash-button")) closeWorkspaceMenu(false); });
+$(".sidebar").addEventListener("click", event => { if (compactMenu.matches && event.target.closest(".brand,.tree-page-name,#home-button,#trash-button,#guide-button")) closeWorkspaceMenu(false); });
 document.addEventListener("keydown", event => {
   if (!document.body.classList.contains("menu-open")) return;
   if (event.key === "Escape") { event.preventDefault(); closeWorkspaceMenu(); }

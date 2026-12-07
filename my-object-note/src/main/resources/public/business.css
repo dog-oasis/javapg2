@@ -307,3 +307,77 @@ kbd { color: var(--muted); border-color: var(--line); font-size: .6875rem; }
 #image-upload-status, #block-undo-status { color: var(--muted); font-size: .875rem; }
 .has-background .checklist progress, .has-background input[type="checkbox"] { accent-color: #49382b; }
 .has-background .block-action:hover { background: #ffffffa8; color: #302a25; }
+
+/* Read-only user guide: static markup follows the live workspace theme tokens. */
+.welcome-actions { display: flex; flex: none; align-items: center; gap: 10px; }
+.welcome-actions .primary-button, .welcome-actions .soft-button { min-height: 46px; margin: 0; }
+.welcome-actions .soft-button { background: var(--white); color: var(--accent-text); }
+.guide-view { max-width: 1600px; margin: 0 auto; padding: 30px 32px 48px; color: var(--ink); }
+.guide-hero { position: relative; overflow: hidden; padding: clamp(24px, 4vw, 54px); border: 1px solid var(--line); border-top: 5px solid var(--accent); border-radius: 8px; background: var(--white); }
+.guide-brand { color: var(--muted); font-size: .8125rem; font-weight: 550; letter-spacing: .18em; }
+.guide-brand span { color: var(--secondary-text); }
+.guide-kicker { margin: 28px 0 8px; color: var(--secondary-text); font-size: .875rem; letter-spacing: .08em; }
+.guide-hero h1 { margin: 0; color: var(--accent-text); font-size: clamp(1.8rem, 3.4vw, 3rem); font-weight: 650; letter-spacing: .08em; line-height: 1.45; }
+.guide-accent-rule { display: block; width: 72px; height: 3px; margin: 18px 0 22px; background: var(--secondary); }
+.guide-lead { max-width: 900px; margin: 0; color: var(--ink); font-size: 1.125rem; line-height: 2; }
+.guide-principles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+.guide-principles > div { display: grid; grid-template-columns: 32px minmax(0,1fr); align-items: center; column-gap: 10px; }
+.guide-principle-icon { grid-row: span 2; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 1.125rem; }
+.guide-principles strong { color: var(--accent-text); font-size: 1rem; font-weight: 650; }
+.guide-principles p { margin: 2px 0 0; color: var(--muted); font-size: .875rem; }
+.guide-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 24px 0 14px; }
+.guide-toolbar p { margin: 0; color: var(--muted); font-size: .9375rem; }
+.guide-toolbar button { flex: none; }
+.guide-layout { display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); align-items: start; gap: 22px; }
+.guide-toc { position: sticky; top: 84px; max-height: calc(100vh - 104px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); }
+.guide-toc h2 { margin: 0 0 12px; color: var(--accent-text); font-size: 1.125rem; font-weight: 650; }
+.guide-toc ol { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; counter-reset: guide-index; }
+.guide-toc li { min-width: 0; counter-increment: guide-index; }
+.guide-toc a { display: block; padding: 7px 6px; border-radius: 4px; color: var(--ink); font-size: .875rem; line-height: 1.55; text-decoration: none; overflow-wrap: anywhere; }
+.guide-toc a::before { content: counter(guide-index, decimal-leading-zero) "  "; color: var(--secondary-text); font-size: .75rem; font-weight: 650; letter-spacing: .04em; }
+.guide-toc a:hover, .guide-toc a:focus-visible { background: var(--accent-soft); color: var(--accent-text); }
+.guide-article { min-width: 0; padding: clamp(20px, 3vw, 40px); border: 1px solid var(--line); border-radius: 6px; background: var(--white); }
+.guide-section { position: relative; scroll-margin-top: 88px; padding: 0 0 25px 52px; border-bottom: 1px solid var(--line); }
+.guide-section + .guide-section { padding-top: 25px; }
+.guide-section:last-of-type { border-bottom: 0; }
+.guide-number { position: absolute; top: 1px; left: 0; color: var(--secondary-text); font-size: .75rem; font-weight: 700; letter-spacing: .12em; }
+.guide-section + .guide-section .guide-number { top: 26px; }
+.guide-section h2 { margin: 0 0 12px; color: var(--accent-text); font-size: 1.25rem; font-weight: 650; line-height: 1.5; }
+.guide-section p, .guide-section li { color: var(--ink); font-size: 1rem; line-height: 1.9; }
+.guide-section p { margin: 9px 0; }
+.guide-section ol, .guide-section ul { display: grid; gap: 6px; margin: 12px 0; padding-left: 1.4em; }
+.guide-section li::marker { color: var(--secondary-text); font-weight: 650; }
+.guide-section strong { color: var(--accent-text); }
+.guide-section code { padding: 2px 5px; border-radius: 3px; background: var(--surface); color: var(--accent-text); font-size: .9em; overflow-wrap: anywhere; }
+.guide-callout { padding: 12px 15px; border-left: 3px solid var(--secondary); background: var(--accent-soft); }
+.guide-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 25px; padding-top: 16px; border-top: 2px solid var(--accent); color: var(--muted); font-size: .8125rem; letter-spacing: .08em; }
+.guide-footer span:last-child { color: var(--secondary-text); letter-spacing: .04em; }
+@media (max-width: 900px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); }
+  .guide-toc { position: static; max-height: none; }
+  .guide-toc ol { grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 14px; }
+}
+@media (max-width: 800px) {
+  .welcome-actions { width: 100%; flex-wrap: wrap; }
+  .guide-view { padding: 20px 18px 36px; }
+  .guide-hero { padding: 24px 20px; }
+  .guide-lead { font-size: 1rem; }
+  .guide-principles { grid-template-columns: minmax(0,1fr); gap: 13px; }
+  .guide-toolbar { align-items: flex-start; flex-direction: column; }
+  .guide-article { padding: 22px 18px; }
+  .guide-section { padding-left: 38px; }
+}
+@media (max-width: 480px) {
+  .welcome-actions { display: grid; grid-template-columns: minmax(0,1fr); }
+  .welcome-actions > * { width: 100%; }
+  .guide-view { padding: 14px 12px 28px; }
+  .guide-hero { padding: 21px 16px; }
+  .guide-brand { font-size: .6875rem; letter-spacing: .12em; }
+  .guide-kicker { margin-top: 22px; font-size: .8125rem; }
+  .guide-hero h1 { font-size: 1.7rem; letter-spacing: .035em; }
+  .guide-toc { padding: 16px; }
+  .guide-toc ol { grid-template-columns: minmax(0,1fr); }
+  .guide-section h2 { font-size: 1.125rem; }
+  .guide-section p, .guide-section li { font-size: .9375rem; }
+  .guide-section { padding-left: 30px; }
+}
