@@ -16,15 +16,19 @@ const THEME_GROUPS = [
     ["ice-blue", "アイスブルー", "Ice Blue", "#294654", "#3D738B", "#BBD8E7", "#F1F7FA"],
     ["sage", "セージ", "Sage", "#465747", "#657C65", "#C4D3BE", "#F3F6EF"]
   ]],
-  ["推しカラー", [
-    ["ruby-red", "ルビーレッド", "Ruby Red", "#752633", "#AD394B", "#E9B9C0", "#FFF3F4"],
-    ["royal-blue", "ロイヤルブルー", "Royal Blue", "#203B78", "#3158AD", "#B6C8F2", "#F2F5FF"],
-    ["amethyst", "アメジスト", "Amethyst", "#4B2B70", "#7646A6", "#D6C1F2", "#F8F3FF"],
-    ["emerald", "エメラルド", "Emerald", "#17513D", "#267D5B", "#ACDCC5", "#F0FAF5"],
-    ["sunflower", "サンフラワー", "Sunflower", "#67501D", "#93701B", "#F3DA86", "#FFFBEA"],
-    ["coral-orange", "コーラルオレンジ", "Coral Orange", "#88452D", "#AC572D", "#F6C6AB", "#FFF5ED"],
-    ["berry-pink", "ベリーピンク", "Berry Pink", "#762A56", "#AD4681", "#F0B9D9", "#FFF2FA"],
-    ["pearl-white", "パールホワイト", "Pearl White", "#41474D", "#68737F", "#DDE2E8", "#FFFFFF"]
+  ["マンスリーカラー｜Monthly Colors", [
+    ["monthly-new-year", "1月　お正月", "New Year", "#B51F30", "#F3C445", "#171717", "#F3E8D8"],
+    ["monthly-valentine", "2月　バレンタイン", "Valentine", "#B71932", "#743B31", "#F87FA9", "#FFF2F2"],
+    ["monthly-mimosa", "3月　桜", "Cherry Blossom", "#CB477F", "#FF9DBE", "#FAD9DA", "#FFF3F7"],
+    ["monthly-sakura", "4月　春の花畑", "Spring Flowers", "#E76FA5", "#6AC7ED", "#FFDA45", "#FFF9EB"],
+    ["monthly-fresh-green", "5月　新緑と青空", "Green & Sky", "#00834E", "#52C7EF", "#99DB67", "#E9FADE"],
+    ["monthly-hydrangea", "6月　紫陽花", "Hydrangea", "#6246C8", "#79BCF9", "#C4A0EA", "#EDE3FF"],
+    ["monthly-star-festival", "7月　トロピカル", "Tropical", "#007E9D", "#FFCC32", "#FF856A", "#DDFBF8"],
+    ["monthly-summer-ocean", "8月　夏祭り・かき氷", "Summer Festival", "#1648AB", "#F04450", "#87DFFD", "#F0FAFF"],
+    ["monthly-moonlight", "9月　お月見", "Moon Viewing", "#343A78", "#F8D36A", "#B8B9DE", "#FFF5D9"],
+    ["monthly-halloween", "10月　ハロウィン", "Halloween", "#512879", "#FF922E", "#171717", "#EDE5F4"],
+    ["monthly-autumn-leaves", "11月　紅葉", "Autumn Leaves", "#A92B3A", "#F29038", "#D7AF48", "#FADBA6"],
+    ["monthly-christmas", "12月　クリスマス", "Christmas", "#C51E32", "#00633D", "#EFC34F", "#FFF5ED"]
   ]],
   ["おしゃれなバイカラー", [
     ["chocolate-orange", "チョコレートオレンジ", "Chocolate Orange", "#493128", "#D77C36", "#E9C5A3", "#FAF5EE"],
@@ -70,6 +74,17 @@ function readableLogoAccent(accent, background) {
   for (let amount = 0; amount <= 1; amount += .025) { const candidate = mixColor(accent, target, amount); if (contrast(candidate, background) >= 4.5) return candidate; }
   return target;
 }
+// Monthly presets keep their id when their four colors are revised, so a saved monthly choice shows the current preset.
+const MONTHLY_THEMES = new Map(THEME_GROUPS[2][1].map(([id, , , accent, secondary, support, background], index) => [id, { month: index + 1, accent, secondary, support, background }]));
+function withMonthlyColors(settings) {
+  const preset = MONTHLY_THEMES.get(settings.theme);
+  return preset ? { ...settings, accent: preset.accent.toLowerCase(), secondary: preset.secondary.toLowerCase(), support: preset.support.toLowerCase(), background: preset.background.toLowerCase() } : settings;
+}
+function readableOn(color, backgrounds) {
+  const target = luminance(backgrounds[0]) > .4 ? "#171717" : "#ffffff";
+  for (let amount = 0; amount <= 1; amount += .025) { const candidate = mixColor(color, target, amount); if (backgrounds.every(background => contrast(candidate, background) >= 4.5)) return candidate; }
+  return target;
+}
 function applyAppearance(settings) {
   const oldIcons = appearanceAppliedIcons; appearanceAppliedIcons = settings.icons; appearanceDisplayed = settings;
   appearanceIcons = appearanceDecodeIcons(settings.icons);
@@ -79,23 +94,33 @@ function applyAppearance(settings) {
   const ink = lightCanvas ? "#292725" : "#f1eee9";
   const card = mixColor(settings.background, lightCanvas ? "#ffffff" : "#08090a", lightCanvas ? .50 : .12);
   const canvas = dark ? "#24272b" : card;
+  const monthly = MONTHLY_THEMES.get(settings.theme);
+  // A near-black third color (January, October) is used as a seasonal stripe; tints then come from the second color.
+  const tint = monthly && luminance(settings.support) < .18 ? settings.secondary : settings.support;
   root.dataset.mode = dark ? "dark" : "light"; root.dataset.font = settings.font;
+  if (monthly) root.dataset.palette = "monthly"; else delete root.dataset.palette;
+  document.querySelectorAll(".brand-banner-index b").forEach(index => { index.textContent = String(monthly ? monthly.month : 1).padStart(2, "0"); });
   root.style.setProperty("--theme-background", settings.background);
   root.style.setProperty("--theme-card", card);
   root.style.setProperty("--theme-ink", ink);
   root.style.setProperty("--theme-muted", mixColor(ink, settings.background, .22));
-  root.style.setProperty("--theme-surface", lightCanvas ? mixColor(settings.background, settings.support, .24) : mixColor(settings.background, "#08090a", .20));
+  root.style.setProperty("--theme-surface", lightCanvas ? mixColor(settings.background, tint, .24) : mixColor(settings.background, "#08090a", .20));
   root.style.setProperty("--theme-sidebar", lightCanvas ? mixColor(settings.background, settings.accent, .08) : mixColor(settings.background, "#08090a", .10));
-  root.style.setProperty("--theme-line", mixColor(settings.background, settings.support, lightCanvas ? .48 : .30));
+  root.style.setProperty("--theme-line", mixColor(settings.background, tint, lightCanvas ? .48 : .30));
   root.style.setProperty("--accent", settings.accent);
   root.style.setProperty("--secondary", settings.secondary);
   root.style.setProperty("--support", settings.support);
+  root.style.setProperty("--tertiary", settings.support);
   root.style.setProperty("--accent-ink", contrast(settings.accent, "#ffffff") >= contrast(settings.accent, "#000000") ? "#ffffff" : "#000000");
   root.style.setProperty("--secondary-ink", contrast(settings.secondary, "#ffffff") >= contrast(settings.secondary, "#000000") ? "#ffffff" : "#000000");
   root.style.setProperty("--secondary-logo-ink", readableLogoAccent(settings.secondary, settings.accent));
-  root.style.setProperty("--accent-text", readableAccent(settings.accent, canvas));
-  root.style.setProperty("--secondary-text", readableAccent(settings.secondary, canvas));
-  root.style.setProperty("--accent-soft", dark ? mixColor(settings.support, "#24272b", .72) : mixColor(settings.support, settings.background, .48));
+  const soft = monthly
+    ? (dark ? mixColor(tint, "#24272b", .76) : mixColor(tint, "#ffffff", .6))
+    : (dark ? mixColor(settings.support, "#24272b", .72) : mixColor(settings.support, settings.background, .48));
+  // Monthly accents are vivid, so their text colors must also stay readable on the tinted selection and banner areas.
+  root.style.setProperty("--accent-text", monthly ? readableOn(settings.accent, [canvas, soft]) : readableAccent(settings.accent, canvas));
+  root.style.setProperty("--secondary-text", monthly ? readableOn(settings.secondary, [canvas, soft]) : readableAccent(settings.secondary, canvas));
+  root.style.setProperty("--accent-soft", soft);
   document.querySelector('meta[name="theme-color"]').content = dark ? "#191b1e" : settings.background;
   if (oldIcons !== settings.icons) { renderTree(); renderHome(); }
 }
@@ -114,7 +139,7 @@ async function loadAppearance() {
   if (appearanceLoadFlight) return appearanceLoadFlight;
   appearanceLoadFlight = (async () => {
     try {
-      const result = await api("/api/appearance"); appearanceSaved = result; appearanceLoaded = true;
+      const result = await api("/api/appearance"); appearanceSaved = withMonthlyColors(result); appearanceLoaded = true;
       if (!appearanceDialog.open) applyAppearance(appearanceSaved);
       return true;
     } catch (error) { appearanceError(error.message); return false; }
@@ -184,7 +209,7 @@ $("#appearance-form").addEventListener("submit", async event => {
   $("#appearance-status").textContent = "保存中…";
   try {
     const saved = await api("/api/appearance", appearanceDraft);
-    appearanceSaved = saved; appearanceBusy = false; closeAppearance(); showToast("表示設定を保存しました。");
+    appearanceSaved = withMonthlyColors(saved); appearanceBusy = false; closeAppearance(); showToast("表示設定を保存しました。");
   } catch (error) {
     appearanceError(`${error.message || "アプリとの接続を確認してください。"} 選んだ内容は残しています。もう一度「保存して適用」を押せます。`);
     $("#appearance-status").textContent = "保存できませんでした";

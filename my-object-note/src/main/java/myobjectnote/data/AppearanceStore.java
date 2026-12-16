@@ -32,6 +32,8 @@ public final class AppearanceStore {
                     "modern-navy", "mocha-brown", "urban-black", "forest-green", "greige", "charcoal",
                     "salmon-pink", "champagne-beige", "rose-beige", "lavender-mist", "ice-blue", "sage",
                     "ruby-red", "royal-blue", "amethyst", "emerald", "sunflower", "coral-orange", "berry-pink", "pearl-white",
+                    "monthly-new-year", "monthly-valentine", "monthly-mimosa", "monthly-sakura", "monthly-fresh-green", "monthly-hydrangea",
+                    "monthly-star-festival", "monthly-summer-ocean", "monthly-moonlight", "monthly-halloween", "monthly-autumn-leaves", "monthly-christmas",
                     "chocolate-orange", "blue-orange", "navy-champagne", "olive-mustard", "bordeaux-rose", "black-copper",
                     "teal-coral", "lavender-navy", "charcoal-terracotta", "forest-cream").contains(state.theme))
                 || !isColor(state.accent) || !isColor(state.secondary) || !isColor(state.support) || !isColor(state.background)

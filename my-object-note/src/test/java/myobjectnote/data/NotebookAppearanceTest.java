@@ -37,6 +37,21 @@ public final class NotebookAppearanceTest {
             check(saved.theme.equals("blue-orange") && saved.secondary.equalsIgnoreCase("#ed913e") && saved.background.equalsIgnoreCase("#f3f6fa"), "theme palette was not stored as a set");
             check(saved.image.equals("flowers"), "theme save replaced historical home image setting");
         });
+        test("monthly themes and previous favorite colors survive save and reopen", folder -> {
+            var repo = NotebookMigrator.open(folder); repo.save(seed()); var before = disk(folder);
+            var settings = store(folder); var current = settings.read();
+            for (String id : List.of("ruby-red", "royal-blue", "amethyst", "emerald", "sunflower", "coral-orange", "berry-pink", "pearl-white",
+                    "monthly-new-year", "monthly-valentine", "monthly-mimosa", "monthly-sakura", "monthly-fresh-green", "monthly-hydrangea",
+                    "monthly-star-festival", "monthly-summer-ocean", "monthly-moonlight", "monthly-halloween", "monthly-autumn-leaves", "monthly-christmas")) {
+                current = settings.save(new AppearanceStore.State(id, "#284C3B", "#A44445", "#D3B576", "#F7F7F0",
+                        "dark", "large", current.image, current.icons, current.version));
+                same(current, store(folder).read());
+                current = settings.save(new AppearanceStore.State(current.theme, current.accent, current.secondary, current.support,
+                        current.background, "light", current.font, current.image, current.icons, current.version));
+                same(current, store(folder).read());
+            }
+            NotebookValidation.requireSame(before, disk(folder));
+        });
         test("appearance save rollback / retry / stale screen and lost-response retry / invalid values", folder -> {
             NotebookMigrator.open(folder).save(seed()); var settings = store(folder); var saved = settings.save(choice("none", 0));
             sql(folder, "CREATE TRIGGER fail_appearance BEFORE UPDATE ON app_meta WHEN NEW.key='appearance.font' BEGIN SELECT RAISE(ABORT,'failure'); END");
